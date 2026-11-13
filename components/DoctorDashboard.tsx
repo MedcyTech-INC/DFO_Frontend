@@ -1,19 +1,50 @@
-import React, { useState } from 'react';
+import React, { useState, useMemo } from 'react';
+import { useNavigate } from 'react-router-dom';
 import {
     Calendar, Clock, Activity, Stethoscope, ClipboardList,
     CheckCircle2, Users, ArrowUpRight, Search, Filter,
-    UserCheck, AlertCircle, Sparkles, HeartPulse, User
+    UserCheck, AlertCircle, Sparkles, HeartPulse, User, Plus,
+    ShieldCheck, Award
 } from 'lucide-react';
 import { Appointment, Patient } from '../types';
 
 interface DoctorDashboardProps {
     appointments?: Appointment[];
+    upcomingAppointments?: Appointment[];
     onPatientSelect: (patient: Patient, initialTab?: string) => void;
+    onNavigateToAppointments?: () => void;
+    onOpenBookModal?: () => void;
 }
 
-export const DoctorDashboard: React.FC<DoctorDashboardProps> = ({ appointments = [], onPatientSelect }) => {
+export const DoctorDashboard: React.FC<DoctorDashboardProps> = ({ 
+    appointments = [], 
+    upcomingAppointments = [],
+    onPatientSelect,
+    onNavigateToAppointments,
+    onOpenBookModal
+}) => {
+    const navigate = useNavigate();
     const [filterStatus, setFilterStatus] = useState<'ALL' | 'WAITING' | 'COMPLETED'>('ALL');
     const [searchQuery, setSearchQuery] = useState('');
+
+    const currentUser = useMemo(() => {
+        try {
+            const saved = localStorage.getItem('user');
+            return saved ? JSON.parse(saved) : null;
+        } catch {
+            return null;
+        }
+    }, []);
+
+    const doctorId = currentUser?.id || currentUser?.userId;
+    const doctorName = currentUser?.name || [currentUser?.first_name, currentUser?.last_name].filter(Boolean).join(' ') || 'Doctor';
+    const specialization = currentUser?.specialization || currentUser?.speciality || 'Consultant Physician';
+
+    // Strictly ensure all appointments are scoped to authenticated doctor
+    const displayAppointments = useMemo(() => {
+        if (!doctorId) return appointments;
+        return appointments.filter(a => !a.doctorId || a.doctorId === doctorId || a.doctorName?.toLowerCase() === doctorName.toLowerCase());
+    }, [appointments, doctorId, doctorName]);
 
     const handleStartConsultation = (appt: Appointment) => {
         const patient: any = {
@@ -24,13 +55,11 @@ export const DoctorDashboard: React.FC<DoctorDashboardProps> = ({ appointments =
         onPatientSelect(patient, 'consultation');
     };
 
-    const displayAppointments = appointments;
-
     // Metrics
     const total = displayAppointments.length;
     const checkedIn = displayAppointments.filter(a => a.status === 'Checked-In' || a.status === 'Waiting').length;
     const completed = displayAppointments.filter(a => a.status === 'Completed' || a.status === 'Done').length;
-    const scheduled = total - checkedIn - completed;
+    const scheduled = Math.max(0, total - checkedIn - completed);
 
     // Filtered Queue
     const filteredQueue = displayAppointments.filter(appt => {
@@ -45,8 +74,66 @@ export const DoctorDashboard: React.FC<DoctorDashboardProps> = ({ appointments =
         return true;
     });
 
+    const initials = doctorName
+        .split(' ')
+        .filter(Boolean)
+        .map((n: string) => n[0])
+        .slice(0, 2)
+        .join('')
+        .toUpperCase() || 'DR';
+
     return (
         <div className="space-y-4 w-full animate-fade-in">
+            {/* My Practice Card */}
+            <div className="bg-gradient-to-r from-brand-primary/10 via-brand-surface to-brand-surface rounded-2xl border border-brand-primary/20 p-5 shadow-xs">
+                <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+                    <div className="flex items-start gap-4">
+                        <div className="w-14 h-14 rounded-2xl bg-brand-primary text-white flex items-center justify-center font-bold text-xl shadow-md shrink-0">
+                            {initials}
+                        </div>
+                        <div>
+                            <div className="flex items-center gap-2">
+                                <h2 className="text-lg font-bold text-brand-textPrimary">{doctorName}</h2>
+                                <span className="text-[10px] font-bold bg-brand-primary/15 text-brand-primary px-2.5 py-0.5 rounded-full uppercase tracking-wider">
+                                    My Practice
+                                </span>
+                            </div>
+                            <p className="text-xs text-brand-textSecondary mt-0.5 font-medium">
+                                {specialization} • OPD Clinical Suite
+                            </p>
+                            <div className="flex flex-wrap items-center gap-4 mt-2.5 text-xs text-brand-textSecondary">
+                                <span className="flex items-center gap-1 font-semibold text-slate-700">
+                                    <Clock size={13} className="text-brand-primary" /> Today's Clinic: 09:00 AM – 05:00 PM
+                                </span>
+                                <span className="flex items-center gap-1 font-semibold text-emerald-700 bg-emerald-50 px-2.5 py-0.5 rounded-md border border-emerald-200">
+                                    <CheckCircle2 size={13} className="text-emerald-600" /> {total} Patients Assigned Today
+                                </span>
+                                <span className="flex items-center gap-1 text-slate-600">
+                                    <Activity size={13} className="text-amber-500" /> {checkedIn} In Waiting Room
+                                </span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div className="flex items-center gap-2 shrink-0">
+                        <button
+                            onClick={() => onNavigateToAppointments ? onNavigateToAppointments() : navigate('/dashboard/appointments')}
+                            className="px-4 py-2 bg-brand-primary hover:bg-brand-secondary text-white rounded-xl text-xs font-bold transition-all shadow-sm flex items-center gap-1.5"
+                        >
+                            <Calendar size={14} /> Open My Calendar
+                        </button>
+                        {onOpenBookModal && (
+                            <button
+                                onClick={onOpenBookModal}
+                                className="px-3.5 py-2 border border-brand-border bg-brand-surface hover:bg-brand-bg text-brand-textPrimary rounded-xl text-xs font-bold transition-all flex items-center gap-1.5"
+                            >
+                                <Plus size={14} /> Book Appointment
+                            </button>
+                        )}
+                    </div>
+                </div>
+            </div>
+
             {/* Top Clinical Header & Stat Cards */}
             <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 pb-2 border-b border-brand-border">
                 <div>

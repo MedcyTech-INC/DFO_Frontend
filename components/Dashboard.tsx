@@ -984,7 +984,13 @@ export const Dashboard: React.FC<DashboardProps> = ({ onLogout, userRole }) => {
             } />
             <Route path="doctor" element={
               <div className="w-full flex-1 flex flex-col animate-slide-up min-h-0">
-                <DoctorDashboard appointments={appointments} upcomingAppointments={upcomingAppointments} onPatientSelect={handlePatientSelect} />
+                <DoctorDashboard 
+                  appointments={appointments} 
+                  upcomingAppointments={upcomingAppointments} 
+                  onPatientSelect={handlePatientSelect}
+                  onNavigateToAppointments={() => navigate('/dashboard/appointments')}
+                  onOpenBookModal={() => setIsBookModalOpen(true)}
+                />
               </div>
             } />
             <Route path="clinical-escalations" element={

@@ -1,10 +1,17 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { X, Calendar, Clock, User, MapPin, Phone, Mail, Stethoscope, FileText, CheckCircle2, Search } from 'lucide-react';
+import { X, Calendar, Clock, User, MapPin, Phone, Mail, Stethoscope, FileText, CheckCircle2, Search, AlertCircle } from 'lucide-react';
 import { Appointment } from '../types';
 import { api } from '../services/api';
 import { useDoctors } from '../hooks/useDoctors';
 import toast from 'react-hot-toast';
+
+export const getLocalDateString = (d: Date = new Date()): string => {
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${y}-${m}-${day}`;
+};
 
 interface BookAppointmentModalProps {
     isOpen: boolean;
@@ -42,10 +49,25 @@ function useDebounce<T>(value: T, delay: number): T {
 export const BookAppointmentModal: React.FC<BookAppointmentModalProps> = ({ isOpen, onClose, onConfirm, initialDate, initialTime, initialTab, initialData, doctors: passedDoctors, patients: initialPatients }) => {
     const { doctors: fetchedDoctors } = useDoctors();
     const doctors = passedDoctors || fetchedDoctors;
+    const [selectedSpecialty, setSelectedSpecialty] = useState<string>('All Specialties');
+    const [isDoctorOnLeave, setIsDoctorOnLeave] = useState<boolean>(false);
+    const [leaveReason, setLeaveReason] = useState<string>('');
+    const [capacitySlots, setCapacitySlots] = useState<Array<{
+        id?: string;
+        start_time: string;
+        end_time: string;
+        capacity: number;
+        booked_count: number;
+        status: string;
+        isFull: boolean;
+    }>>([]);
+    const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
+    const [idempotencyKey, setIdempotencyKey] = useState<string>(() => crypto.randomUUID());
+
     const [formData, setFormData] = useState({
         name: '',
-        date: initialDate ? initialDate.toISOString().split('T')[0] : '',
-        time: initialTime ? (initialTime < 10 ? `0${initialTime}:00` : `${initialTime}:00`) : '09:00',
+        date: initialDate ? getLocalDateString(initialDate) : getLocalDateString(),
+        time: initialTime ? (initialTime < 10 ? `0${initialTime}:00` : `${initialTime}:00`) : '',
         dob: '',
         age: '',
         sex: '',
@@ -55,6 +77,7 @@ export const BookAppointmentModal: React.FC<BookAppointmentModalProps> = ({ isOp
         email: '',
         phone: '',
         consultant: '',
+        doctorId: '',
         speciality: 'Consultation',
         visitReason: '',
         referralDoctor: '',
@@ -62,6 +85,38 @@ export const BookAppointmentModal: React.FC<BookAppointmentModalProps> = ({ isOp
         source: 'Walk-In',
         patientId: ''
     });
+
+    // Curated & Dynamic Clinical Specialties List
+    const clinicalSpecialties = React.useMemo(() => {
+        const set = new Set<string>();
+        set.add('Obstetrics & Gynaecology');
+        set.add('Fertility & IVF');
+        set.add('General Medicine');
+        set.add('Paediatrics');
+        set.add('Cardiology');
+        set.add('Dermatology');
+        set.add('Orthopaedics');
+        set.add('General Surgery');
+        set.add('Radiology');
+
+        (doctors || []).forEach((d: any) => {
+            const spec = d.speciality || d.specialization;
+            if (spec && spec !== 'Consultant' && spec !== 'General' && spec !== 'Hospital') {
+                set.add(spec);
+            }
+        });
+
+        return ['All Specialties', ...Array.from(set)];
+    }, [doctors]);
+
+    // Filter Eligible Doctors by Selected Specialty
+    const eligibleDoctors = React.useMemo(() => {
+        if (!selectedSpecialty || selectedSpecialty === 'All Specialties') return doctors || [];
+        return (doctors || []).filter((d: any) => {
+            const spec = (d.speciality || d.specialization || '').toLowerCase();
+            return spec.includes(selectedSpecialty.toLowerCase());
+        });
+    }, [doctors, selectedSpecialty]);
 
     const [activeTab, setActiveTab] = useState<'new' | 'existing'>(initialTab || 'new');
     const [searchQuery, setSearchQuery] = useState('');
@@ -75,24 +130,20 @@ export const BookAppointmentModal: React.FC<BookAppointmentModalProps> = ({ isOp
     const [isFetchingSlots, setIsFetchingSlots] = useState(false);
 
     const debouncedSearchQuery = useDebounce(searchQuery, 400);
+    const requestSeqRef = useRef<number>(0);
 
     React.useEffect(() => {
         if (isOpen) {
+            setIdempotencyKey(crypto.randomUUID());
+            setIsSubmitting(false);
+            setIsDoctorOnLeave(false);
+            setLeaveReason('');
             setFormData(prev => {
                 const updates: any = {};
 
                 // Sync Date (Fix: Use local date to avoid UTC shifts)
                 if (initialDate) {
-                    const year = initialDate.getFullYear();
-                    const month = String(initialDate.getDate()).padStart(2, '0'); // Fix previously swapped month/date logic in original? Check original carefuly.
-                    // Actually, original used getMonth()+1. Let's stick to original or correct it.
-                    // Original: const month = String(initialDate.getMonth() + 1).padStart(2, '0');
-                    // Original: const day = String(initialDate.getDate()).padStart(2, '0');
-                    // Let's rewrite safely.
-                    const y = initialDate.getFullYear();
-                    const m = String(initialDate.getMonth() + 1).padStart(2, '0');
-                    const d = String(initialDate.getDate()).padStart(2, '0');
-                    updates.date = `${y}-${m}-${d}`;
+                    updates.date = getLocalDateString(initialDate);
                 }
 
                 // Sync Time
@@ -170,111 +221,129 @@ export const BookAppointmentModal: React.FC<BookAppointmentModalProps> = ({ isOp
 
         performSearch();
     }, [debouncedSearchQuery, initialPatients]);
-    // Fetch doctor schedules when consultant changes
+
+    // Fetch doctor schedules when doctorId changes
     useEffect(() => {
         const fetchSchedules = async () => {
-            if (!formData.consultant) {
+            if (!formData.doctorId) {
                 setDoctorSchedules([]);
                 return;
             }
-            const selectedDoc = doctors?.find(d => d.name === formData.consultant);
-            if (selectedDoc?.id) {
-                try {
-                    const res = await api.getSchedules(selectedDoc.id);
-                    if (Array.isArray(res)) {
-                        setDoctorSchedules(res);
-                    } else {
-                        setDoctorSchedules([]);
-                    }
-                } catch (error) {
-                    console.error("Failed to fetch doctor schedules", error);
+            try {
+                const res = await api.getSchedules(formData.doctorId);
+                if (Array.isArray(res)) {
+                    setDoctorSchedules(res);
+                } else {
                     setDoctorSchedules([]);
                 }
+            } catch (error) {
+                console.error("Failed to fetch doctor schedules", error);
+                setDoctorSchedules([]);
             }
         };
         fetchSchedules();
-    }, [formData.consultant, doctors]);
+    }, [formData.doctorId]);
 
-    // Validate Date and Generate Time Slots
+    // Validate Doctor Leaves and Fetch Real Capacity-Aware Availability Slots from DB
+    // Strict concurrency guard: Monotonic sequence ref + AbortController prevents stale out-of-order responses
     useEffect(() => {
-        const validateDateAndGenerateSlots = async () => {
-            if (!formData.date || !formData.consultant) {
-                setAvailableTimeSlots([]);
-                return;
-            }
+        const seq = ++requestSeqRef.current;
+        const abortController = new AbortController();
 
-            // Parse local date from YYYY-MM-DD
-            const [y, m, d] = formData.date.split('-').map(Number);
-            const selectedDate = new Date(y, m - 1, d);
-            const dayOfWeek = selectedDate.getDay();
+        if (!formData.doctorId || !formData.date) {
+            setCapacitySlots([]);
+            setAvailableTimeSlots([]);
+            setBookedSlots([]);
+            setIsDoctorOnLeave(false);
+            setLeaveReason('');
+            setIsFetchingSlots(false);
+            return;
+        }
 
-            if (doctorSchedules.length > 0) {
-                const shiftForDay = doctorSchedules.find(s => s.day_of_week === dayOfWeek);
-                
-                if (!shiftForDay) {
-                    toast.error(`${formData.consultant} is not available on ${selectedDate.toLocaleDateString('en-US', { weekday: 'long' })}s.`);
-                    setFormData(prev => ({ ...prev, date: '', time: '' }));
+        const fetchDoctorAvailability = async () => {
+            setIsFetchingSlots(true);
+            try {
+                // 1. Fetch Approved Doctor Leaves
+                const leavesRes = await api.getDoctorLeaves(formData.doctorId, formData.date, formData.date);
+                if (seq !== requestSeqRef.current || abortController.signal.aborted) return;
+
+                const leavesList = Array.isArray(leavesRes) ? leavesRes : (leavesRes?.data || []);
+                const activeLeave = leavesList.find((l: any) => {
+                    const lDate = l.leave_date ? l.leave_date.split('T')[0] : '';
+                    return lDate === formData.date;
+                });
+
+                if (activeLeave) {
+                    if (seq !== requestSeqRef.current) return;
+                    setIsDoctorOnLeave(true);
+                    setLeaveReason(activeLeave.reason || 'Doctor is on approved leave');
+                    setCapacitySlots([]);
                     setAvailableTimeSlots([]);
+                    setBookedSlots([]);
+                    setFormData(prev => ({ ...prev, time: '' }));
                     return;
+                } else {
+                    setIsDoctorOnLeave(false);
+                    setLeaveReason('');
                 }
 
-                // Generate slots based on shift
-                const slots: string[] = [];
-                const parseTime = (t: string) => {
-                    const [h, m2] = t.split(':').map(Number);
-                    return h * 60 + m2;
-                };
+                // 2. Fetch Availability Slots with capacity from DB
+                const slotsRes = await api.getDoctorSlots(formData.doctorId, formData.date, formData.date);
+                if (seq !== requestSeqRef.current || abortController.signal.aborted) return;
 
-                let currentMinutes = parseTime(shiftForDay.start_time);
-                const endMinutes = parseTime(shiftForDay.end_time);
-                const duration = shiftForDay.slot_duration_minutes || 15;
+                const rawSlots = Array.isArray(slotsRes) ? slotsRes : (slotsRes?.data || []);
 
-                while (currentMinutes + duration <= endMinutes) {
-                    const h = Math.floor(currentMinutes / 60);
-                    const m2 = currentMinutes % 60;
-                    const formattedTime = `${String(h).padStart(2, '0')}:${String(m2).padStart(2, '0')}`;
-                    slots.push(formattedTime);
-                    currentMinutes += duration;
+                if (rawSlots.length > 0) {
+                    const mappedSlots = rawSlots.map((s: any) => {
+                        const startTime = s.start_time?.slice(0, 5) || s.start_time;
+                        const endTime = s.end_time?.slice(0, 5) || s.end_time;
+                        const cap = Number(s.capacity) || 1;
+                        const booked = Number(s.booked_count) || 0;
+                        // Strict validation: Only status === 'AVAILABLE' AND booked < cap is selectable
+                        const isAvailableStatus = s.status === 'AVAILABLE';
+                        const hasCapacity = booked < cap;
+                        const isSelectable = isAvailableStatus && hasCapacity;
+                        const isFull = !isSelectable;
+                        return {
+                            id: s.id,
+                            start_time: startTime,
+                            end_time: endTime,
+                            capacity: cap,
+                            booked_count: booked,
+                            status: s.status || (isFull ? 'BOOKED' : 'AVAILABLE'),
+                            isFull
+                        };
+                    });
+                    setCapacitySlots(mappedSlots);
+                    setAvailableTimeSlots(mappedSlots.filter(s => !s.isFull).map(s => s.start_time));
+                    setBookedSlots(mappedSlots.filter(s => s.isFull).map(s => s.start_time));
+                } else {
+                    // Strictly NO hardcoded fallback: empty state when DB has no slots
+                    setCapacitySlots([]);
+                    setAvailableTimeSlots([]);
+                    setBookedSlots([]);
+                    setFormData(prev => ({ ...prev, time: '' }));
                 }
-                
-                setAvailableTimeSlots(slots);
-                
-                // Fetch existing appointments to block taken slots
-                try {
-                    setIsFetchingSlots(true);
-                    const selectedDoc = doctors?.find(doc => doc.name === formData.consultant);
-                    if (selectedDoc?.id) {
-                        const apptsRes = await api.getAppointments({ date: formData.date, doctor_id: selectedDoc.id });
-                        if (Array.isArray(apptsRes)) {
-                            const taken = apptsRes.filter(a => a.status !== 'Canceled').map(a => {
-                                let timeStr = a.time || '00:00';
-                                if (timeStr.includes('AM') || timeStr.includes('PM')) {
-                                    const [time, ampm] = timeStr.split(' ');
-                                    let [th, tm] = time.split(':').map(Number);
-                                    if (ampm === 'PM' && th < 12) th += 12;
-                                    if (ampm === 'AM' && th === 12) th = 0;
-                                    return `${String(th).padStart(2, '0')}:${String(tm).padStart(2, '0')}`;
-                                }
-                                return timeStr.substring(0, 5);
-                            });
-                            setBookedSlots(taken);
-                        } else {
-                            setBookedSlots([]);
-                        }
-                    }
-                } catch (e) {
-                    console.error("Failed to fetch existing appointments", e);
-                } finally {
+            } catch (e) {
+                if (seq === requestSeqRef.current) {
+                    console.error("Failed to fetch doctor availability", e);
+                    setCapacitySlots([]);
+                    setAvailableTimeSlots([]);
+                    setBookedSlots([]);
+                }
+            } finally {
+                if (seq === requestSeqRef.current) {
                     setIsFetchingSlots(false);
                 }
-            } else {
-                // If no schedules defined, fallback to 9-5 default
-                setAvailableTimeSlots(['09:00', '09:15', '09:30', '10:00', '10:30', '11:00', '11:30', '12:00', '14:00', '14:30', '15:00', '15:30', '16:00', '16:30']);
             }
         };
 
-        validateDateAndGenerateSlots();
-    }, [formData.date, doctorSchedules, formData.consultant, doctors]);
+        fetchDoctorAvailability();
+
+        return () => {
+            abortController.abort();
+        };
+    }, [formData.date, formData.doctorId]);
 
     const handlePatientSelect = (patient: any) => {
         setFormData(prev => ({
@@ -286,20 +355,59 @@ export const BookAppointmentModal: React.FC<BookAppointmentModalProps> = ({ isOp
             email: patient.email || '',
             patientId: patient.id
         }));
+        setIdempotencyKey(crypto.randomUUID());
         setSearchQuery('');
         setShowResults(false);
     };
 
     if (!isOpen) return null;
 
-    const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
-        setFormData({ ...formData, [e.target.name]: e.target.value });
+    const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => {
+        const { name, value } = e.target;
+        setFormData(prev => ({ ...prev, [name]: value }));
+        // Every change to user-entered booking data constitutes a new booking attempt and receives a fresh key:
+        setIdempotencyKey(crypto.randomUUID());
     };
 
-    const handleSubmit = (e: React.FormEvent) => {
+    const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
-        onConfirm(formData);
-        onClose();
+        if (isDoctorOnLeave) {
+            toast.error(`Cannot book: Dr. ${formData.consultant} is on approved leave on ${formData.date}.`);
+            return;
+        }
+        if (!formData.doctorId) {
+            toast.error('Please select a doctor.');
+            return;
+        }
+        if (!formData.time) {
+            toast.error('Please select an available time slot.');
+            return;
+        }
+
+        const chosenSlot = capacitySlots.find(s => s.start_time === formData.time);
+        if (!chosenSlot || chosenSlot.isFull) {
+            toast.error('The selected time slot is full or unavailable. Please choose another time.');
+            return;
+        }
+
+        setIsSubmitting(true);
+        try {
+            await onConfirm({
+                ...formData,
+                doctorId: formData.doctorId,
+                doctor_name_snapshot: formData.consultant,
+                endTime: chosenSlot?.end_time,
+                idempotencyKey: idempotencyKey,
+                slotId: chosenSlot?.id
+            });
+            onClose();
+        } catch (err: any) {
+            // CRITICAL: Do NOT regenerate idempotencyKey here!
+            // A retry of the same request after error/timeout must reuse the identical idempotency key.
+            toast.error(err?.message || err?.error || 'Booking failed. Please try again.');
+        } finally {
+            setIsSubmitting(false);
+        }
     };
 
     return createPortal(
@@ -508,29 +616,142 @@ export const BookAppointmentModal: React.FC<BookAppointmentModalProps> = ({ isOp
                                 </div>
                             )}
 
-                            {/* Section 2: Appointment Details */}
+                            {/* Section 2: Specialty-Aware Appointment Details */}
                             <div className="space-y-6">
-                                <h4 className="text-sm font-bold text-brand-primary uppercase tracking-wider border-b border-brand-border pb-2 mb-4">Appointment Details</h4>
+                                <h4 className="text-sm font-bold text-brand-primary uppercase tracking-wider border-b border-brand-border pb-2 mb-4">
+                                    Appointment Details & Doctor Availability
+                                </h4>
 
+                                {/* Step 1 & 2: Specialty First -> Eligible Doctors */}
                                 <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                                     <div>
-                                        <label className="text-xs font-bold text-brand-textSecondary uppercase ml-1 block mb-1">Date</label>
-                                        <input type="date" name="date" value={formData.date} onChange={handleChange} className="w-full bg-brand-bg border border-brand-border rounded-lg py-2.5 px-3 text-sm text-brand-textPrimary outline-none focus:border-brand-primary transition-all" required />
+                                        <label className="text-xs font-bold text-brand-textSecondary uppercase ml-1 block mb-1">
+                                            1. Select Specialty First *
+                                        </label>
+                                        <select
+                                            value={selectedSpecialty}
+                                            onChange={(e) => {
+                                                const newSpec = e.target.value;
+                                                setSelectedSpecialty(newSpec);
+                                                // If current doctor doesn't belong to new specialty, reset doctor & slots
+                                                const currentDoc = (doctors || []).find((d: any) => d.id === formData.doctorId);
+                                                const stillEligible = currentDoc && (newSpec === 'All Specialties' || (currentDoc.speciality || currentDoc.specialization || '').toLowerCase().includes(newSpec.toLowerCase()));
+                                                if (!stillEligible) {
+                                                    setFormData(prev => ({ ...prev, doctorId: '', consultant: '', time: '' }));
+                                                    setCapacitySlots([]);
+                                                    setAvailableTimeSlots([]);
+                                                    setBookedSlots([]);
+                                                    setIsDoctorOnLeave(false);
+                                                    setLeaveReason('');
+                                                    setIdempotencyKey(crypto.randomUUID());
+                                                } else if (newSpec !== 'All Specialties') {
+                                                    setFormData(prev => ({ ...prev, speciality: newSpec }));
+                                                }
+                                            }}
+                                            className="w-full bg-brand-bg border border-brand-border rounded-lg py-2.5 px-3 text-sm text-brand-textPrimary outline-none focus:border-brand-primary transition-all font-medium"
+                                        >
+                                            {clinicalSpecialties.map((spec) => (
+                                                <option key={spec} value={spec}>{spec}</option>
+                                            ))}
+                                        </select>
                                     </div>
+
                                     <div>
-                                        <label className="text-xs font-bold text-brand-textSecondary uppercase ml-1 block mb-1">Time</label>
-                                        <select name="time" value={formData.time} onChange={handleChange} className="w-full bg-brand-bg border border-brand-border rounded-lg py-2.5 px-3 text-sm text-brand-textPrimary outline-none focus:border-brand-primary transition-all" required disabled={!formData.consultant || !formData.date || isFetchingSlots}>
-                                            <option value="">{isFetchingSlots ? 'Loading slots...' : 'Select Time'}</option>
-                                            {availableTimeSlots.map(slot => {
-                                                const isBooked = bookedSlots.includes(slot);
-                                                // Convert 24h slot to 12h format for display
-                                                const [h, m] = slot.split(':').map(Number);
+                                        <label className="text-xs font-bold text-brand-textSecondary uppercase ml-1 block mb-1">
+                                            2. Eligible Consultant / Doctor *
+                                        </label>
+                                        <select
+                                            name="doctorId"
+                                            value={formData.doctorId}
+                                            onChange={(e) => {
+                                                const newDoctorId = e.target.value;
+                                                const selectedDoc = (doctors || []).find((d: any) => d.id === newDoctorId);
+                                                setFormData(prev => ({
+                                                    ...prev,
+                                                    doctorId: newDoctorId,
+                                                    consultant: selectedDoc?.name || '',
+                                                    speciality: selectedDoc?.speciality || selectedDoc?.specialization || (selectedSpecialty !== 'All Specialties' ? selectedSpecialty : prev.speciality),
+                                                    time: ''
+                                                }));
+                                                setIdempotencyKey(crypto.randomUUID());
+                                            }}
+                                            className="w-full bg-brand-bg border border-brand-border rounded-lg py-2.5 px-3 text-sm text-brand-textPrimary outline-none focus:border-brand-primary transition-all font-medium"
+                                            required
+                                        >
+                                            <option value="">
+                                                {eligibleDoctors.length === 0 ? 'No doctors found for this specialty' : 'Select Doctor'}
+                                            </option>
+                                            {eligibleDoctors.map((doc: any) => (
+                                                <option key={doc.id} value={doc.id}>
+                                                    {doc.name} ({doc.speciality || doc.specialization || 'Consultant'})
+                                                </option>
+                                            ))}
+                                        </select>
+                                    </div>
+                                </div>
+
+                                {/* Step 3 & 4: Date Selection -> Live Capacity Slots */}
+                                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                                    <div>
+                                        <label className="text-xs font-bold text-brand-textSecondary uppercase ml-1 block mb-1">
+                                            3. Appointment Date *
+                                        </label>
+                                        <input 
+                                            type="date" 
+                                            name="date" 
+                                            value={formData.date} 
+                                            min={getLocalDateString()}
+                                            onChange={handleChange} 
+                                            className="w-full bg-brand-bg border border-brand-border rounded-lg py-2.5 px-3 text-sm text-brand-textPrimary outline-none focus:border-brand-primary transition-all font-medium" 
+                                            required 
+                                        />
+                                    </div>
+
+                                    <div>
+                                        <label className="text-xs font-bold text-brand-textSecondary uppercase ml-1 block mb-1">
+                                            4. Available Slot & Capacity *
+                                        </label>
+                                        <select 
+                                            name="time" 
+                                            value={formData.time} 
+                                            onChange={handleChange} 
+                                            className="w-full bg-brand-bg border border-brand-border rounded-lg py-2.5 px-3 text-sm text-brand-textPrimary outline-none focus:border-brand-primary transition-all font-medium" 
+                                            required 
+                                            disabled={!formData.doctorId || !formData.date || isFetchingSlots || isDoctorOnLeave || capacitySlots.length === 0}
+                                        >
+                                            <option value="">
+                                                {isDoctorOnLeave
+                                                    ? 'Doctor on leave (unavailable)'
+                                                    : isFetchingSlots
+                                                    ? 'Checking live slot capacity...'
+                                                    : !formData.doctorId
+                                                    ? 'Select doctor first'
+                                                    : !formData.date
+                                                    ? 'Select date first'
+                                                    : capacitySlots.length === 0
+                                                    ? 'No slots configured for this date'
+                                                    : 'Select Time Slot'}
+                                            </option>
+                                            {capacitySlots.map(slot => {
+                                                const [h, m] = slot.start_time.split(':').map(Number);
                                                 const ampm = h >= 12 ? 'PM' : 'AM';
                                                 const h12 = h % 12 || 12;
                                                 const displaySlot = `${h12}:${String(m).padStart(2, '0')} ${ampm}`;
+                                                const remaining = Math.max(0, slot.capacity - slot.booked_count);
+                                                let label = `${displaySlot} (${remaining} of ${slot.capacity} available)`;
+                                                if (slot.status === 'BLOCKED') {
+                                                    label = `${displaySlot} (BLOCKED)`;
+                                                } else if (slot.status === 'LEAVE') {
+                                                    label = `${displaySlot} (ON LEAVE)`;
+                                                } else if (slot.status === 'BOOKED' || slot.booked_count >= slot.capacity) {
+                                                    label = `${displaySlot} (FULL - 0/${slot.capacity} spots)`;
+                                                } else if (slot.status !== 'AVAILABLE') {
+                                                    label = `${displaySlot} (${slot.status || 'UNAVAILABLE'})`;
+                                                }
+
                                                 return (
-                                                    <option key={slot} value={slot} disabled={isBooked}>
-                                                        {displaySlot} {isBooked ? '(Booked)' : ''}
+                                                    <option key={slot.id || slot.start_time} value={slot.start_time} disabled={slot.isFull}>
+                                                        {label}
                                                     </option>
                                                 );
                                             })}
@@ -538,48 +759,58 @@ export const BookAppointmentModal: React.FC<BookAppointmentModalProps> = ({ isOp
                                     </div>
                                 </div>
 
-                                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                                    <div>
-                                        <label className="text-xs font-bold text-brand-textSecondary uppercase ml-1 block mb-1">Consultant</label>
-                                        <select
-                                            name="consultant"
-                                            value={formData.consultant}
-                                            onChange={(e) => {
-                                                const selectedDoc = doctors?.find(d => d.name === e.target.value);
-                                                setFormData({
-                                                    ...formData,
-                                                    consultant: e.target.value,
-                                                    speciality: selectedDoc?.speciality || formData.speciality
-                                                });
-                                            }}
-                                            className="w-full bg-brand-bg border border-brand-border rounded-lg py-2.5 px-3 text-sm text-brand-textPrimary outline-none focus:border-brand-primary transition-all"
-                                        >
-                                            <option value="">Select Doctor</option>
-                                            {doctors?.map((doc: any) => (
-                                                <option key={doc.id} value={doc.name}>{doc.name}</option>
-                                            ))}
-                                        </select>
+                                {/* Approved Doctor Leave Alert Banner */}
+                                {isDoctorOnLeave && (
+                                    <div className="p-3.5 bg-amber-50 border border-amber-200 rounded-xl flex items-start gap-2.5 text-amber-900 text-xs animate-fade-in">
+                                        <AlertCircle size={18} className="text-amber-600 shrink-0 mt-0.5" />
+                                        <div>
+                                            <p className="font-bold">Doctor is on approved leave</p>
+                                            <p className="text-amber-800 mt-0.5">
+                                                Dr. {formData.consultant} is on approved leave on {formData.date} ({leaveReason}). Please select another date.
+                                            </p>
+                                        </div>
                                     </div>
-                                    <div>
-                                        <label className="text-xs font-bold text-brand-textSecondary uppercase ml-1 block mb-1">Speciality</label>
-                                        <input name="speciality" value={formData.speciality} onChange={handleChange} className="w-full bg-brand-bg border border-brand-border rounded-lg py-2.5 px-3 text-sm text-brand-textPrimary outline-none focus:border-brand-primary transition-all" />
-                                    </div>
-                                </div>
+                                )}
 
                                 <div>
-                                    <label className="text-xs font-bold text-brand-textSecondary uppercase ml-1 block mb-1">Visit Reason / Notes</label>
-                                    <textarea name="visitReason" value={(formData as any).visitReason || ''} onChange={(e) => setFormData({ ...formData, visitReason: e.target.value })} rows={2} className="w-full bg-brand-bg border border-brand-border rounded-lg py-2.5 px-3 text-sm text-brand-textPrimary outline-none focus:border-brand-primary transition-all resize-none" placeholder="e.g. Follow-up, Hand Pain, General Check-up" />
+                                    <label className="text-xs font-bold text-brand-textSecondary uppercase ml-1 block mb-1">
+                                        Visit Reason / Clinical Notes
+                                    </label>
+                                    <textarea 
+                                        name="visitReason" 
+                                        value={(formData as any).visitReason || ''} 
+                                        onChange={handleChange} 
+                                        rows={2} 
+                                        className="w-full bg-brand-bg border border-brand-border rounded-lg py-2.5 px-3 text-sm text-brand-textPrimary outline-none focus:border-brand-primary transition-all resize-none" 
+                                        placeholder="e.g. Regular Follow-up, Routine Scan Review, Initial Infertility Evaluation" 
+                                    />
                                 </div>
                             </div>
                         </div>
                     </div>
 
                     <div className="p-6 border-t border-brand-border bg-brand-bg flex-shrink-0 flex justify-end space-x-4">
-                        <button type="button" onClick={onClose} className="px-6 py-2.5 text-sm font-bold text-brand-textSecondary hover:bg-brand-bg rounded-lg transition-colors">
+                        <button 
+                            type="button" 
+                            onClick={onClose} 
+                            disabled={isSubmitting}
+                            className="px-6 py-2.5 text-sm font-bold text-brand-textSecondary hover:bg-brand-bg rounded-lg transition-colors disabled:opacity-50"
+                        >
                             Cancel
                         </button>
-                        <button type="submit" className="px-8 py-2.5 bg-brand-primary hover:bg-brand-secondary text-white text-sm font-bold rounded-lg shadow-lg shadow-brand-primary/20 transform active:scale-95 transition-all">
-                            Book Appointment
+                        <button 
+                            type="submit" 
+                            disabled={isSubmitting || isDoctorOnLeave || !formData.time || !formData.doctorId || capacitySlots.length === 0}
+                            className="px-8 py-2.5 bg-brand-primary hover:bg-brand-secondary text-white text-sm font-bold rounded-lg shadow-lg shadow-brand-primary/20 transform active:scale-95 transition-all disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2"
+                        >
+                            {isSubmitting ? (
+                                <>
+                                    <span className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                                    Securing Atomic Slot...
+                                </>
+                            ) : (
+                                'Book Appointment'
+                            )}
                         </button>
                     </div>
                 </form>

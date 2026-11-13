@@ -15,13 +15,14 @@ import { PatientProfile } from './PatientProfile';
 import { Pagination } from './Pagination';
 import { api } from '../services/api';
 import toast from 'react-hot-toast';
+import { getLocalDateString } from './AppointmentModals';
 
 const DEFAULT_PATIENT_PROFILE: Patient = {
     id: '',
     uhid: '',
     fullname: 'Unknown Patient',
     phone: '',
-    registrationDate: new Date().toISOString().split('T')[0],
+    registrationDate: getLocalDateString(),
     status: 'Active'
 };
 
@@ -81,10 +82,34 @@ const CONSULT_LEGEND = [
 ];
 
 export const AppointmentsView: React.FC<AppointmentsViewProps> = ({ userRole }) => {
+    const currentUser = React.useMemo(() => {
+        try {
+            const saved = localStorage.getItem('user');
+            return saved ? JSON.parse(saved) : null;
+        } catch {
+            return null;
+        }
+    }, []);
+
+    const effectiveRole = (userRole || currentUser?.role || '').toLowerCase();
+    const isDoctor = effectiveRole === 'doctor';
+    const authenticatedDoctorId = currentUser?.id || currentUser?.userId || '';
+    const authenticatedDoctorName = currentUser?.name || [currentUser?.first_name, currentUser?.last_name].filter(Boolean).join(' ') || 'Doctor';
+
     const [viewMode, setViewMode] = useState<'day' | 'week' | 'month'>('day');
     const [viewDate, setViewDate] = useState(new Date());
     const [miniCalendarDate, setMiniCalendarDate] = useState(new Date()); // Independent state for mini calendar browsing
-    const [selectedDoctor, setSelectedDoctor] = useState<string>('all');
+    const [selectedDoctor, setSelectedDoctor] = useState<string>(() => {
+        try {
+            const saved = localStorage.getItem('user');
+            const u = saved ? JSON.parse(saved) : null;
+            const r = (userRole || u?.role || '').toLowerCase();
+            if (r === 'doctor' && u?.id) {
+                return u.id;
+            }
+        } catch {}
+        return 'all';
+    });
     const [selectedRoom, setSelectedRoom] = useState<string>('all');
     const [appointments, setAppointments] = useState<Appointment[]>([]);
     const [appointmentsCurrentPage, setAppointmentsCurrentPage] = useState(1);
@@ -488,12 +513,10 @@ export const AppointmentsView: React.FC<AppointmentsViewProps> = ({ userRole }) 
             // formData provided by BookAppointmentModal
             // Structure: { name, phone, date, time, consultant, ... }
 
-            const selectedDoc = doctors.find(d => d.name === formData.consultant);
-
-            // Robust doctor handling: Send ID if available, PLUS name as snapshot (required by backend now)
-            // If ID is not a UUID (like 'dr1'), backend treats it as string ID.
-            const doctorId = selectedDoc?.id || formData.doctorId || 'dr_sireesha';
-            const doctorName = selectedDoc?.name || formData.consultant || doctors.find(d => d.id === doctorId)?.name || 'Dr. B. Sireesha Rani';
+            // Robust doctor handling: Use unique doctor ID from modal
+            const selectedDoc = (doctors || []).find(d => d.id === formData.doctorId) || (doctors || []).find(d => d.name === formData.consultant);
+            const doctorId = formData.doctorId || selectedDoc?.id;
+            const doctorName = selectedDoc?.name || formData.doctor_name_snapshot || formData.consultant || 'Doctor';
 
             // Safe Enum Mapping for Appointment Type
             // Valid Backend Enums: Consultation, Follow-up, Procedure, Emergency, Scan, Surgery, IVF, Camp, Other
@@ -511,8 +534,10 @@ export const AppointmentsView: React.FC<AppointmentsViewProps> = ({ userRole }) 
             const payload: any = {
                 appointment_date: formData.date,
                 start_time: formData.time,
+                end_time: formData.endTime || formData.end_time || null,
                 doctor_id: doctorId,
                 doctor_name_snapshot: doctorName, // Explicitly send name for storage
+                idempotency_key: formData.idempotencyKey || formData.idempotency_key || null,
                 type: safeType,
                 status: 'Scheduled',
                 visit_reason: (formData as any).visitReason || formData.speciality || 'Consultation',
@@ -597,7 +622,7 @@ export const AppointmentsView: React.FC<AppointmentsViewProps> = ({ userRole }) 
             setAppointments(prev => [...prev, newApt]);
         } catch (e: any) {
             console.error("Failed to create appointment:", e);
-            alert(e?.message || e?.error || "Failed to book appointment. Please check details.");
+            toast.error(e?.message || e?.error || "Failed to book appointment. Please check details.");
         }
     };
 
@@ -696,11 +721,23 @@ export const AppointmentsView: React.FC<AppointmentsViewProps> = ({ userRole }) 
         }
     };
 
+    // Doctor Matching Rule (strictly scoped for Doctor role; flexible for Front Desk/Nurse)
+    const doesMatchDoctor = React.useCallback((a: Appointment) => {
+        if (isDoctor) {
+            return Boolean(
+                (authenticatedDoctorId && a.doctorId === authenticatedDoctorId) ||
+                (authenticatedDoctorName && a.doctorName?.toLowerCase() === authenticatedDoctorName.toLowerCase())
+            );
+        }
+        return selectedDoctor === 'all' || a.doctorId === selectedDoctor || a.doctorName === doctors.find(doc => doc.id === selectedDoctor)?.name;
+    }, [isDoctor, authenticatedDoctorId, authenticatedDoctorName, selectedDoctor, doctors]);
+
     // Derived states for Right Sidebar (Day Summary)
     const appointmentsToday = appointments.filter(a => {
         if (!a.date) return false;
         const [y, m, d] = a.date.split('T')[0].split('-').map(Number);
-        return y === viewDate.getFullYear() && m === viewDate.getMonth() + 1 && d === viewDate.getDate();
+        const matchesDate = y === viewDate.getFullYear() && m === viewDate.getMonth() + 1 && d === viewDate.getDate();
+        return matchesDate && doesMatchDoctor(a);
     });
 
     const totalToday = appointmentsToday.length;
@@ -858,7 +895,7 @@ export const AppointmentsView: React.FC<AppointmentsViewProps> = ({ userRole }) 
             if (!a.date) return false;
             const [y, m, d] = a.date.split('T')[0].split('-').map(Number);
             const matchesDate = y === viewDate.getFullYear() && m === viewDate.getMonth() + 1 && d === viewDate.getDate();
-            const matchesDoctor = selectedDoctor === 'all' || a.doctorId === selectedDoctor || a.doctorName === doctors.find(doc => doc.id === selectedDoctor)?.name;
+            const matchesDoctor = doesMatchDoctor(a);
             const matchesRoom = selectedRoom === 'all' || a.resourceId === selectedRoom;
             return matchesDate && matchesDoctor && matchesRoom;
         }).sort((a, b) => {
@@ -934,8 +971,44 @@ export const AppointmentsView: React.FC<AppointmentsViewProps> = ({ userRole }) 
                     </div>
                 </div>
 
-                {/* Doctors Filter */}
-                {getRoleTier(userRole) >= 2 && (
+                {/* Doctors Section: My Practice Schedule for Doctor; Multi-Doctor Filter for Front Desk & Nurse */}
+                {isDoctor ? (
+                    <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-4">
+                        <div className="flex items-center gap-2 mb-3">
+                            <div className="w-7 h-7 rounded-lg bg-brand-primary/10 text-brand-primary flex items-center justify-center">
+                                <Stethoscope size={15} />
+                            </div>
+                            <div>
+                                <h4 className="text-xs font-bold text-slate-800 uppercase tracking-wider">My Practice</h4>
+                                <p className="text-[10px] text-slate-400 font-medium">Assigned Clinician</p>
+                            </div>
+                        </div>
+
+                        <div className="bg-slate-50 border border-slate-200/80 rounded-xl p-3 mb-3">
+                            <div className="flex items-center gap-2.5">
+                                <div className="w-8 h-8 rounded-full bg-brand-primary text-white flex items-center justify-center text-xs font-bold shrink-0 shadow-sm">
+                                    {getInitials(authenticatedDoctorName)}
+                                </div>
+                                <div className="min-w-0 flex-1">
+                                    <p className="text-xs font-bold text-slate-800 truncate">{authenticatedDoctorName}</p>
+                                    <p className="text-[10px] text-brand-primary font-semibold truncate">{currentUser?.specialization || currentUser?.speciality || 'Consultant Physician'}</p>
+                                </div>
+                            </div>
+
+                            <div className="mt-3 pt-2.5 border-t border-slate-200/60 flex items-center justify-between text-xs">
+                                <span className="text-slate-500 font-medium">Today's Patients:</span>
+                                <span className="font-bold bg-brand-primary/10 text-brand-primary px-2 py-0.5 rounded-full text-[11px]">
+                                    {appointmentsToday.length}
+                                </span>
+                            </div>
+                        </div>
+
+                        <div className="p-2.5 bg-emerald-50/70 border border-emerald-200/60 rounded-xl flex items-center gap-2 text-[11px] text-emerald-800">
+                            <UserCheck size={14} className="text-emerald-600 shrink-0" />
+                            <span className="font-medium">Calendar restricted to your assigned patients</span>
+                        </div>
+                    </div>
+                ) : (
                     <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-4">
                         <h4 className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-3">Doctors</h4>
                         <div className="space-y-1">
@@ -1254,7 +1327,7 @@ export const AppointmentsView: React.FC<AppointmentsViewProps> = ({ userRole }) 
                                             } else {
                                                 h = parseInt(t.split(':')[0]);
                                             }
-                                            const matchesDoctor = selectedDoctor === 'all' || a.doctorId === selectedDoctor || a.doctorName === doctors.find(d => d.id === selectedDoctor)?.name;
+                                            const matchesDoctor = doesMatchDoctor(a);
                                             const matchesRoom = selectedRoom === 'all' || a.resourceId === selectedRoom;
                                             return aDateStr === dateStr && h === hour && matchesDoctor && matchesRoom;
                                         });
@@ -1285,11 +1358,93 @@ export const AppointmentsView: React.FC<AppointmentsViewProps> = ({ userRole }) 
                     )}
 
                     {/* ── MONTH VIEW ────────────────────────────────────── */}
-                    {viewMode === 'month' && (
-                        <div className="p-8 text-center text-slate-500 font-bold">
-                            Month view — switch to Day or Week for detailed scheduling.
-                        </div>
-                    )}
+                    {viewMode === 'month' && (() => {
+                        const year = viewDate.getFullYear();
+                        const month = viewDate.getMonth();
+                        const firstDayOfMonth = new Date(year, month, 1).getDay();
+                        const daysInMonth = new Date(year, month + 1, 0).getDate();
+                        const monthDays: (number | null)[] = [];
+                        for (let i = 0; i < firstDayOfMonth; i++) monthDays.push(null);
+                        for (let d = 1; d <= daysInMonth; d++) monthDays.push(d);
+
+                        return (
+                            <div className="p-4 bg-white min-h-[600px] flex flex-col">
+                                <div className="grid grid-cols-7 border-b border-slate-200 pb-2 mb-2 text-center text-xs font-bold text-slate-500 uppercase tracking-wider">
+                                    {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((day) => (
+                                        <div key={day} className="py-1">{day}</div>
+                                    ))}
+                                </div>
+                                <div className="grid grid-cols-7 gap-2 auto-rows-fr">
+                                    {monthDays.map((d, index) => {
+                                        if (d === null) {
+                                            return <div key={`empty-${index}`} className="min-h-[105px] bg-slate-50/40 rounded-xl border border-dashed border-slate-100" />;
+                                        }
+
+                                        const curDateStr = `${year}-${String(month + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+                                        const dayApts = appointments.filter(a => {
+                                            if (!a.date) return false;
+                                            const aDateStr = a.date.split('T')[0];
+                                            const matchesDoc = doesMatchDoctor(a);
+                                            const matchesR = selectedRoom === 'all' || a.resourceId === selectedRoom;
+                                            return aDateStr === curDateStr && matchesDoc && matchesR;
+                                        });
+
+                                        const isToday = curDateStr === new Date().toISOString().split('T')[0];
+                                        const isSelected = curDateStr === viewDate.toISOString().split('T')[0];
+
+                                        return (
+                                            <div
+                                                key={`day-${d}`}
+                                                onClick={() => {
+                                                    const newDate = new Date(year, month, d);
+                                                    setViewDate(newDate);
+                                                    setViewMode('day');
+                                                }}
+                                                className={`min-h-[105px] p-2 rounded-xl border transition-all cursor-pointer flex flex-col justify-between hover:shadow-md hover:border-brand-primary/40 ${
+                                                    isSelected ? 'bg-blue-50/50 border-brand-primary ring-1 ring-brand-primary' :
+                                                    isToday ? 'bg-brand-primary/5 border-brand-primary/30' :
+                                                    'bg-white border-slate-200 hover:bg-slate-50/60'
+                                                }`}
+                                            >
+                                                <div className="flex items-center justify-between mb-1">
+                                                    <span className={`text-xs font-bold w-6 h-6 rounded-full flex items-center justify-center ${
+                                                        isToday ? 'bg-brand-primary text-white shadow-xs' : 'text-slate-700'
+                                                    }`}>
+                                                        {d}
+                                                    </span>
+                                                    {dayApts.length > 0 && (
+                                                        <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-brand-primary/10 text-brand-primary">
+                                                            {dayApts.length} appt{dayApts.length > 1 ? 's' : ''}
+                                                        </span>
+                                                    )}
+                                                </div>
+
+                                                <div className="space-y-1 overflow-hidden flex-1">
+                                                    {dayApts.slice(0, 2).map((apt) => {
+                                                        const ts = getTypeStyle(apt.type);
+                                                        return (
+                                                            <div
+                                                                key={apt.id}
+                                                                className={`text-[9px] font-semibold px-1.5 py-0.5 rounded truncate border ${ts.bg} ${ts.border} ${ts.text}`}
+                                                                title={`${apt.time} - ${apt.patientName}`}
+                                                            >
+                                                                {apt.time ? apt.time.slice(0, 5) : ''} {apt.patientName}
+                                                            </div>
+                                                        );
+                                                    })}
+                                                    {dayApts.length > 2 && (
+                                                        <div className="text-[9px] font-bold text-slate-400 pl-1">
+                                                            +{dayApts.length - 2} more
+                                                        </div>
+                                                    )}
+                                                </div>
+                                            </div>
+                                        );
+                                    })}
+                                </div>
+                            </div>
+                        );
+                    })()}
 
                 </div>{/* end scroll area */}
             </main>

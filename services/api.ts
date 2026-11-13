@@ -199,19 +199,40 @@ export const api = {
         return res;
     },
 
-    getDoctors: async () => {
+    getDoctors: async (specialty?: string) => {
+        const query = specialty && specialty !== 'All' ? `?specialty=${encodeURIComponent(specialty)}` : '';
+        try {
+            const res = await fetchJson<any>(`${API_BASE_URL}/api/v1/clinics/appointments/doctors${query}`, {
+                headers: getHeaders()
+            });
+            if (res && res.success && Array.isArray(res.data)) {
+                return res;
+            }
+        } catch (e) {
+            console.warn('api.getDoctors appointments/doctors endpoint notice, falling back to staff list', e);
+        }
+
         const res = await fetchJson<any>(`${API_BASE_URL}/api/v1/clinics/staff`, {
             headers: getHeaders()
         });
         if (res && res.success && Array.isArray(res.data)) {
             // Filter for doctors and map to expected format
-            res.data = res.data
+            let doctors = res.data
                 .filter((staff: any) => staff.role?.toLowerCase() === 'doctor')
                 .map((staff: any) => ({
                     id: staff.id,
                     name: staff.sakhi_clinic_users?.name || staff.name || [staff.first_name, staff.last_name].filter(Boolean).join(' ') || 'Unknown Doctor',
+                    specialization: staff.specialization || staff.speciality || 'General',
+                    speciality: staff.specialization || staff.speciality || 'General',
                     ...staff
                 }));
+            if (specialty && specialty !== 'All') {
+                doctors = doctors.filter((d: any) =>
+                    (d.specialization && d.specialization.toLowerCase().includes(specialty.toLowerCase())) ||
+                    (d.speciality && d.speciality.toLowerCase().includes(specialty.toLowerCase()))
+                );
+            }
+            res.data = doctors;
         }
         return res;
     },
@@ -321,10 +342,13 @@ export const api = {
         }
 
         const backendPayload = {
+            ...data,
             patient_id: patientId,
             doctor_id: data.doctor_id,
             appointment_date: data.appointment_date,
             start_time: data.start_time || data.appointment_time,
+            end_time: data.end_time || undefined,
+            idempotency_key: data.idempotency_key || data.idempotencyKey || undefined,
             type: (data.type || 'CONSULTATION').toUpperCase(),
             visit_reason: data.visit_reason || data.reason || 'Checkup'
         };
