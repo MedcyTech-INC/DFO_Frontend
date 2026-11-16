@@ -37,6 +37,7 @@ const MOCK_DOCUMENTS: PatientDocument[] = [];
 
 export const PatientProfile: React.FC<PatientProfileProps> = ({ patient: initialPatient, onClose, userRole, onCompleteConsultation, onPatientUpdate, initialTab = 'overview' }) => {
     const [patient, setPatient] = useState<Patient>(initialPatient);
+    const [accessDenied, setAccessDenied] = useState(false);
     const [activeTab, setActiveTab] = useState<string>(initialTab);
     const [isEditing, setIsEditing] = useState(false);
     const [isBookingModalOpen, setIsBookingModalOpen] = useState(false);
@@ -362,7 +363,10 @@ export const PatientProfile: React.FC<PatientProfileProps> = ({ patient: initial
             if (res && res.id) {
                 setPatient(prev => ({ ...prev, ...res }));
             }
-        } catch (e) {
+        } catch (e: any) {
+            if (e?.status === 403 || e?.statusCode === 403 || (e?.message && e.message.toLowerCase().includes('forbidden'))) {
+                setAccessDenied(true);
+            }
             console.warn("Failed to fetch fresh patient details", e);
         }
     };
@@ -585,6 +589,29 @@ export const PatientProfile: React.FC<PatientProfileProps> = ({ patient: initial
         { id: 'followups', label: 'Follow-Ups', shortLabel: 'Follow-Ups' },
         { id: 'documents', label: 'Documents', shortLabel: 'Docs' },
     ];
+
+    if (accessDenied) {
+        return createPortal(
+            <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-50 flex items-center justify-center p-4">
+                <div className="bg-white rounded-xl shadow-xl max-w-md w-full p-6 text-center border border-slate-200 animate-fade-in">
+                    <div className="w-12 h-12 rounded-full bg-rose-50 text-rose-600 flex items-center justify-center mx-auto mb-3">
+                        <AlertCircle size={26} />
+                    </div>
+                    <h3 className="text-base font-bold text-slate-900 mb-1">Access Restricted</h3>
+                    <p className="text-xs text-slate-600 mb-5 leading-relaxed">
+                        You do not have authorization to view this patient record. Clinical access is limited to your authenticated patient caseload.
+                    </p>
+                    <button
+                        onClick={onClose}
+                        className="px-4 py-2 bg-brand-primary text-white text-xs font-bold rounded-lg hover:bg-brand-secondary transition-colors"
+                    >
+                        Back to Patients List
+                    </button>
+                </div>
+            </div>,
+            document.body
+        );
+    }
 
     return createPortal(
         <div className="fixed inset-0 bg-brand-bg/90 z-50 flex flex-col animate-fade-in">

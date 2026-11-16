@@ -122,6 +122,13 @@ export const DoctorDashboard: React.FC<DoctorDashboardProps> = ({
                         >
                             <Calendar size={14} /> Open My Calendar
                         </button>
+                        <button
+                            onClick={() => navigate('/dashboard/patients')}
+                            className="px-3.5 py-2 border border-brand-border bg-brand-surface hover:bg-brand-bg text-brand-textPrimary rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 shadow-2xs"
+                            title="View your assigned patients list"
+                        >
+                            <Users size={14} /> View My Patients
+                        </button>
                         {onOpenBookModal && (
                             <button
                                 onClick={onOpenBookModal}
@@ -157,7 +164,11 @@ export const DoctorDashboard: React.FC<DoctorDashboardProps> = ({
 
             {/* Quick Metrics Bar (Compact, High Density) */}
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3">
-                <div className="bg-brand-surface p-3 sm:p-3.5 rounded-lg border border-brand-border shadow-2xs flex items-center justify-between">
+                <div 
+                    onClick={() => navigate('/dashboard/patients')}
+                    className="bg-brand-surface p-3 sm:p-3.5 rounded-lg border border-brand-border shadow-2xs flex items-center justify-between cursor-pointer hover:border-brand-primary/50 transition-colors"
+                    title="View your assigned patients"
+                >
                     <div>
                         <p className="text-[11px] sm:text-xs font-medium text-brand-textSecondary">Total Patients</p>
                         <p className="text-xl sm:text-2xl font-black text-brand-textPrimary mt-0.5">{total}</p>

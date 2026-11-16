@@ -474,8 +474,16 @@ export const api = {
     },
 
     // patients
-    getPatients: async (params?: { page?: number; limit?: number; q?: string; phone?: string }) => {
-        const query = params ? `?${new URLSearchParams(params as any).toString()}` : '';
+    getPatients: async (params?: { page?: number; limit?: number; q?: string; phone?: string; doctorId?: string }) => {
+        const cleanParams: Record<string, string> = {};
+        if (params) {
+            if (params.page !== undefined) cleanParams.page = String(params.page);
+            if (params.limit !== undefined) cleanParams.limit = String(params.limit);
+            if (params.q) cleanParams.q = params.q;
+            if (params.phone) cleanParams.phone = params.phone;
+            if (params.doctorId && params.doctorId !== 'all') cleanParams.doctorId = params.doctorId;
+        }
+        const query = Object.keys(cleanParams).length > 0 ? `?${new URLSearchParams(cleanParams).toString()}` : '';
         return fetchJson<any>(`${API_BASE_URL}/api/v1/clinics/patients${query}`, {
             headers: getHeaders()
         });

@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { useLocation } from 'react-router-dom';
-import { Search, Filter, UserPlus, FileText, Upload, Download, Activity, Users, Calendar, Eye, CalendarPlus, ArrowLeft } from 'lucide-react';
+import { Search, Filter, UserPlus, FileText, Upload, Download, Activity, Users, Calendar, Eye, CalendarPlus, ArrowLeft, Stethoscope } from 'lucide-react';
 import { Patient, Doctor } from '../types';
 import { PatientProfile } from './PatientProfile';
 import { BookAppointmentModal } from './AppointmentModals';
@@ -21,15 +21,35 @@ interface PatientsViewProps {
 
 export const PatientsView: React.FC<PatientsViewProps> = ({ onNavigateToLeads, userRole }) => {
     const location = useLocation();
+    const normalizedRole = (userRole || '').toLowerCase().trim();
+    const isDoctor = normalizedRole === 'doctor';
+    const isNurse = normalizedRole === 'nurse';
+    const isFrontDesk = ['front desk', 'frontdesk', 'receptionist', 'admin', 'cro'].includes(normalizedRole);
+
     const [searchTerm, setSearchTerm] = useState('');
     const [filterStatus, setFilterStatus] = useState('All Patients');
     const [filterGender, setFilterGender] = useState('All Genders');
     const [filterMonth, setFilterMonth] = useState('');
+    const [selectedDoctorFilter, setSelectedDoctorFilter] = useState<string>('all');
+    const [doctors, setDoctors] = useState<Doctor[]>([]);
     const [selectedPatient, setSelectedPatient] = useState<Patient | null>(null);
     const [isNewPatientMode, setIsNewPatientMode] = useState(false);
     const [leadForConversion, setLeadForConversion] = useState<any>(null);
     const [patients, setPatients] = useState<Patient[]>([]);
     
+    // Load clinic doctors for Front Desk and Nurse doctor-wise filtering
+    useEffect(() => {
+        if (!isDoctor) {
+            api.getDoctors().then(res => {
+                if (res && res.success && Array.isArray(res.data)) {
+                    setDoctors(res.data);
+                }
+            }).catch(err => {
+                console.warn('Failed to load clinic doctors for filter', err);
+            });
+        }
+    }, [isDoctor]);
+
     // Check if redirected from Leads with leadToConvert data
     useEffect(() => {
         if (location.state && location.state.leadToConvert) {
@@ -51,7 +71,8 @@ export const PatientsView: React.FC<PatientsViewProps> = ({ onNavigateToLeads, u
             const response = await api.getPatients({ 
                 page: currentPage, 
                 limit: itemsPerPage, 
-                q: searchTerm 
+                q: searchTerm,
+                doctorId: !isDoctor && selectedDoctorFilter !== 'all' ? selectedDoctorFilter : undefined
             });
 
             // Handle pagination metadata
@@ -88,6 +109,9 @@ export const PatientsView: React.FC<PatientsViewProps> = ({ onNavigateToLeads, u
                 maritalStatus: item.maritalStatus || item.marital_status || '-',
                 referralDoctor: item.referralDoctor || item.referral_doctor || '',
                 aadhar: item.aadhar || item.aadhar_id || '-',
+                assignedDoctors: item.assignedDoctors || (item.assignedDoctor ? [item.assignedDoctor] : []),
+                assignedDoctorNames: item.assignedDoctorNames || '',
+                latestAppointment: item.latestAppointment || null,
             }));
 
             // Sort by latest registration date
@@ -104,7 +128,7 @@ export const PatientsView: React.FC<PatientsViewProps> = ({ onNavigateToLeads, u
             fetchPatients();
         }, 300); // Debounce search
         return () => clearTimeout(timeoutId);
-    }, [currentPage, searchTerm, filterStatus, filterGender, filterMonth]);
+    }, [currentPage, searchTerm, filterStatus, filterGender, filterMonth, selectedDoctorFilter]);
 
     // --- Export Patients to CSV ---
     const handleExportCSV = () => {
@@ -114,7 +138,7 @@ export const PatientsView: React.FC<PatientsViewProps> = ({ onNavigateToLeads, u
         }
 
         const headers = [
-            'UHID', 'Name', 'Gender', 'Mobile', 'Email', 'DOB', 'Age', 
+            'UHID', 'Name', 'Gender', 'Assigned Doctor(s)', 'Latest Appointment', 'Mobile', 'Email', 'DOB', 'Age', 
             'Marital Status', 'Blood Group', 'Aadhar', 'House', 'Street', 
             'Area', 'City', 'District', 'State', 'Postal Code', 'Reg. Date', 'Status'
         ];
@@ -125,6 +149,8 @@ export const PatientsView: React.FC<PatientsViewProps> = ({ onNavigateToLeads, u
                 `"${p.uhid || ''}"`,
                 `"${p.name || ''}"`,
                 `"${p.gender || ''}"`,
+                `"${(p.assignedDoctors && p.assignedDoctors.length > 0 ? p.assignedDoctors.map(d => d.name).join('; ') : (p.assignedDoctorNames || 'Unassigned'))}"`,
+                `"${(p.latestAppointment ? `${p.latestAppointment.date} (${p.latestAppointment.status})` : 'None')}"`,
                 `"${p.mobile || ''}"`,
                 `"${p.email || ''}"`,
                 `"${p.dob || ''}"`,
@@ -266,11 +292,13 @@ export const PatientsView: React.FC<PatientsViewProps> = ({ onNavigateToLeads, u
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <Card className="p-3 sm:p-3.5 flex items-center justify-between shadow-2xs">
                     <div>
-                        <p className="text-[11px] font-semibold text-slate-500 uppercase tracking-tight mb-0.5">Total Patients</p>
+                        <p className="text-[11px] font-semibold text-slate-500 uppercase tracking-tight mb-0.5">
+                            {isDoctor ? 'My Assigned Patients' : 'Total Clinic Patients'}
+                        </p>
                         <h3 className="text-xl font-black text-slate-900">{totalPatients}</h3>
                     </div>
                     <div className="w-8 h-8 rounded-md bg-sky-50 flex items-center justify-center text-brand-primary border border-sky-100">
-                        <Users size={16} />
+                        {isDoctor ? <Stethoscope size={16} /> : <Users size={16} />}
                     </div>
                 </Card>
                 <Card className="p-3 sm:p-3.5 flex items-center justify-between shadow-2xs">
@@ -309,6 +337,34 @@ export const PatientsView: React.FC<PatientsViewProps> = ({ onNavigateToLeads, u
                             />
                         </div>
 
+                        {/* Doctor Filter (Front Desk & Nurse only; hidden for Doctor role) */}
+                        {!isDoctor && (
+                            <select
+                                value={selectedDoctorFilter}
+                                onChange={(e) => {
+                                    setSelectedDoctorFilter(e.target.value);
+                                    setCurrentPage(1);
+                                }}
+                                className="bg-white border border-brand-border rounded-md px-2.5 py-1.5 text-xs font-semibold text-slate-700 outline-none focus:border-brand-primary transition-colors shadow-2xs cursor-pointer h-8.5"
+                                title="Filter by assigned doctor or view unassigned patients"
+                            >
+                                <option value="all">All Doctors</option>
+                                {doctors.map(doc => (
+                                    <option key={doc.id} value={doc.id}>
+                                        {doc.name} {doc.speciality ? `(${doc.speciality})` : ''}
+                                    </option>
+                                ))}
+                                <option value="unassigned">Unassigned Patients</option>
+                            </select>
+                        )}
+
+                        {isDoctor && (
+                            <div className="inline-flex items-center gap-1.5 bg-sky-50 border border-sky-200 text-sky-800 px-2.5 py-1.5 rounded-md text-xs font-semibold h-8.5">
+                                <Stethoscope size={13} className="text-sky-600" />
+                                <span>My Patient Caseload</span>
+                            </div>
+                        )}
+
                         <select value={filterStatus} onChange={(e) => setFilterStatus(e.target.value)} className="bg-white border border-brand-border rounded-md px-2.5 py-1.5 text-xs font-medium text-slate-700 outline-none focus:border-brand-primary transition-colors shadow-2xs cursor-pointer h-8.5">
                             <option value="All Patients">All Patients</option>
                             <option value="Active">Active</option>
@@ -330,13 +386,15 @@ export const PatientsView: React.FC<PatientsViewProps> = ({ onNavigateToLeads, u
                             title="Filter by Registration Month"
                         />
 
-                        {(searchTerm || filterStatus !== 'All Patients' || filterGender !== 'All Genders' || filterMonth) && (
+                        {(searchTerm || filterStatus !== 'All Patients' || filterGender !== 'All Genders' || filterMonth || selectedDoctorFilter !== 'all') && (
                             <button
                                 onClick={() => {
                                     setSearchTerm('');
                                     setFilterStatus('All Patients');
                                     setFilterGender('All Genders');
                                     setFilterMonth('');
+                                    setSelectedDoctorFilter('all');
+                                    setCurrentPage(1);
                                 }}
                                 className="text-xs font-semibold text-slate-500 hover:text-rose-600 transition-colors px-2 py-1"
                             >
@@ -391,6 +449,7 @@ export const PatientsView: React.FC<PatientsViewProps> = ({ onNavigateToLeads, u
                                 <th className="px-3.5 py-2.5 text-[11px] font-semibold text-slate-500 uppercase tracking-tight">Patient Name / UHID</th>
                                 <th className="px-3.5 py-2.5 text-[11px] font-semibold text-slate-500 uppercase tracking-tight">Contact</th>
                                 <th className="px-3.5 py-2.5 text-[11px] font-semibold text-slate-500 uppercase tracking-tight">Gender</th>
+                                <th className="px-3.5 py-2.5 text-[11px] font-semibold text-slate-500 uppercase tracking-tight">Assigned Doctor(s)</th>
                                 <th className="px-3.5 py-2.5 text-[11px] font-semibold text-slate-500 uppercase tracking-tight">Reg. Date</th>
                                 <th className="px-3.5 py-2.5 text-[11px] font-semibold text-slate-500 uppercase tracking-tight">Status</th>
                                 <th className="px-3.5 py-2.5 text-[11px] font-semibold text-slate-500 uppercase tracking-tight text-right">Actions</th>
@@ -416,6 +475,36 @@ export const PatientsView: React.FC<PatientsViewProps> = ({ onNavigateToLeads, u
                                     </td>
                                     <td className="px-3.5 py-2.5 text-xs text-slate-600 font-medium">{patient.mobile}</td>
                                     <td className="px-3.5 py-2.5 text-xs text-slate-800 font-medium">{patient.gender}</td>
+                                    <td className="px-3.5 py-2.5">
+                                        {patient.assignedDoctors && patient.assignedDoctors.length > 0 ? (
+                                            <div className="flex flex-wrap gap-1 items-center max-w-[220px]">
+                                                {patient.assignedDoctors.map((doc, dIdx) => (
+                                                    <span 
+                                                        key={doc.id || dIdx} 
+                                                        className="inline-flex items-center gap-1 text-[11px] font-semibold text-sky-800 bg-sky-50 border border-sky-200 px-2 py-0.5 rounded-md"
+                                                        title={doc.specialization ? `${doc.name} (${doc.specialization})` : doc.name}
+                                                    >
+                                                        <Stethoscope size={10} className="text-sky-600 shrink-0" />
+                                                        <span className="truncate max-w-[130px]">{doc.name}</span>
+                                                    </span>
+                                                ))}
+                                                {patient.latestAppointment && (
+                                                    <span className="text-[10px] text-slate-400 block w-full mt-0.5">
+                                                        Last: {patient.latestAppointment.date} ({patient.latestAppointment.status})
+                                                    </span>
+                                                )}
+                                            </div>
+                                        ) : patient.assignedDoctorNames ? (
+                                            <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-sky-800 bg-sky-50 border border-sky-200 px-2 py-0.5 rounded-md">
+                                                <Stethoscope size={10} className="text-sky-600" />
+                                                {patient.assignedDoctorNames}
+                                            </span>
+                                        ) : (
+                                            <span className="inline-flex items-center text-[10px] font-medium text-slate-400 bg-slate-100 border border-slate-200 px-2 py-0.5 rounded-md">
+                                                Unassigned
+                                            </span>
+                                        )}
+                                    </td>
                                     <td className="px-3.5 py-2.5 text-xs text-slate-500">{patient.registrationDate}</td>
                                     <td className="px-3.5 py-2.5">
                                          <span className={`text-[10px] font-bold px-2 py-0.5 rounded-md border ${
@@ -441,7 +530,7 @@ export const PatientsView: React.FC<PatientsViewProps> = ({ onNavigateToLeads, u
                             ))}
                             {filteredPatients.length === 0 && (
                                 <tr>
-                                    <td colSpan={6} className="px-6 py-12 text-center text-slate-400">
+                                    <td colSpan={7} className="px-6 py-12 text-center text-slate-400">
                                         <div className="flex flex-col items-center justify-center">
                                             <Filter size={24} className="opacity-30 mb-2" />
                                             <p className="font-semibold text-xs text-slate-600">No patients found matching current filters.</p>

@@ -73,6 +73,22 @@ export interface Patient {
     phone: string;
     location?: string;
     assignedDoctorId?: string;
+    name?: string;
+    mobile?: string;
+    gender?: string;
+    assignedDoctors?: Array<{
+        id: string;
+        name: string;
+        specialization?: string;
+    }>;
+    assignedDoctorNames?: string;
+    latestAppointment?: {
+        date: string;
+        start_time: string;
+        end_time?: string;
+        status: string;
+        source?: string;
+    } | null;
 
     referralDoctor?: string;
     registrationDate: string;
