@@ -450,8 +450,25 @@ export const api = {
     },
 
     // patients
-    getPatients: async (params?: { page?: number; limit?: number; q?: string; phone?: string }) => {
-        const query = params ? `?${new URLSearchParams(params as any).toString()}` : '';
+    getPatients: async (params?: {
+        page?: number;
+        limit?: number;
+        q?: string;
+        phone?: string;
+        status?: string;
+        gender?: string;
+        month?: string;
+    }) => {
+        const searchParams = new URLSearchParams();
+        if (params) {
+            Object.entries(params).forEach(([k, v]) => {
+                if (v !== undefined && v !== null && String(v).trim() !== '') {
+                    searchParams.set(k, String(v));
+                }
+            });
+        }
+        const qs = searchParams.toString();
+        const query = qs ? `?${qs}` : '';
         return fetchJson<any>(`${API_BASE_URL}/api/v1/clinics/patients${query}`, {
             headers: getHeaders()
         });
@@ -507,6 +524,22 @@ export const api = {
             method: 'POST',
             headers: getHeaders(),
             body: JSON.stringify(backendPayload)
+        });
+    },
+
+    bulkImportPatients: async (rows: any[]) => {
+        return fetchJson<{
+            success: boolean;
+            data: {
+                inserted: number;
+                alreadyImported: number;
+                failed: number;
+                failures: { row: number; patientId: string; name: string; phone: string; reason: string }[];
+            };
+        }>(`${API_BASE_URL}/api/v1/clinics/patients/bulk`, {
+            method: 'POST',
+            headers: getHeaders(),
+            body: JSON.stringify({ rows })
         });
     },
 

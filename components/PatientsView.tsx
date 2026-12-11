@@ -12,6 +12,7 @@ import { Button } from './ui/Button';
 import { Input } from './ui/Input';
 import toast from 'react-hot-toast';
 import { Pagination } from './Pagination';
+import { CsvRowFailure, parsePatientCsv } from '../utils/patientCsvParser';
 
 
 interface PatientsViewProps {
@@ -40,10 +41,15 @@ export const PatientsView: React.FC<PatientsViewProps> = ({ onNavigateToLeads, u
         }
     }, [location.state]);
 
-    // Pagination State
+    // Pagination & Summary State
     const [currentPage, setCurrentPage] = useState(1);
     const [totalPages, setTotalPages] = useState(1);
     const [totalItems, setTotalItems] = useState(0);
+    const [summaryMetrics, setSummaryMetrics] = useState<{
+        totalPatients: number;
+        activeCases: number;
+        newThisMonth: number;
+    } | null>(null);
     const itemsPerPage = 20;
 
     const fetchPatients = async () => {
@@ -51,13 +57,29 @@ export const PatientsView: React.FC<PatientsViewProps> = ({ onNavigateToLeads, u
             const response = await api.getPatients({ 
                 page: currentPage, 
                 limit: itemsPerPage, 
-                q: searchTerm 
+                q: searchTerm,
+                status: filterStatus !== 'All Patients' ? filterStatus : undefined,
+                gender: filterGender !== 'All Genders' ? filterGender : undefined,
+                month: filterMonth || undefined,
             });
 
             // Handle pagination metadata
             if (response?.pagination) {
-                setTotalPages(Math.ceil(response.pagination.total / response.pagination.limit));
+                setTotalPages(Math.max(1, Math.ceil(response.pagination.total / response.pagination.limit)));
                 setTotalItems(response.pagination.total);
+            }
+            if (response?.summary) {
+                setSummaryMetrics({
+                    totalPatients: Number(response.summary.totalPatients ?? response?.pagination?.total ?? 0),
+                    activeCases: Number(response.summary.activeCases ?? 0),
+                    newThisMonth: Number(response.summary.newThisMonth ?? 0),
+                });
+            } else if (response?.pagination?.total !== undefined && !filterStatus && !filterGender && !filterMonth && !searchTerm) {
+                setSummaryMetrics((prev) => ({
+                    totalPatients: response.pagination.total,
+                    activeCases: prev?.activeCases ?? response.pagination.total,
+                    newThisMonth: prev?.newThisMonth ?? 0,
+                }));
             }
 
             // Robust data extraction to handle varied API shapes
@@ -161,11 +183,64 @@ export const PatientsView: React.FC<PatientsViewProps> = ({ onNavigateToLeads, u
 
     // --- Import Patients from CSV ---
     const fileInputRef = React.useRef<HTMLInputElement>(null);
+    const [isImporting, setIsImporting] = useState(false);
+    const [importSummary, setImportSummary] = useState<{
+        fileName: string;
+        totalRows: number;
+        processedRows: number;
+        currentBatch: number;
+        totalBatches: number;
+        inserted: number;
+        alreadyImported: number;
+        failed: number;
+        failures: CsvRowFailure[];
+        rawHeaders: string[];
+        rawCellsByRow: Record<number, string[]>;
+        interruptedError?: string;
+        completed: boolean;
+    } | null>(null);
 
     const handleImportClick = () => {
+        if (isImporting) return;
         if (fileInputRef.current) {
             fileInputRef.current.click();
         }
+    };
+
+    const handleDownloadFailureReport = () => {
+        if (!importSummary || importSummary.failures.length === 0) return;
+        const escapeCsv = (val: unknown) => {
+            const s = String(val ?? '');
+            return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+        };
+
+        const hasSourceHeaders = importSummary.rawHeaders.length > 0;
+        const headerLine = hasSourceHeaders
+            ? [...importSummary.rawHeaders, 'Rejection Reason'].map(escapeCsv).join(',')
+            : ['source_row', 'patient_id', 'name', 'phone', 'Rejection Reason'].map(escapeCsv).join(',');
+
+        const dataLines = importSummary.failures.map((f) => {
+            if (!hasSourceHeaders) {
+                return [f.row, f.patientId, f.name, f.phone, f.reason].map(escapeCsv).join(',');
+            }
+            const sourceCells = f.rawCells ?? importSummary.rawCellsByRow[f.row] ?? [];
+            const alignedCells = Array.from(
+                { length: importSummary.rawHeaders.length },
+                (_, idx) => sourceCells[idx] ?? '',
+            );
+            return [...alignedCells, f.reason].map(escapeCsv).join(',');
+        });
+
+        const lines = [headerLine, ...dataLines];
+        const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `Patient_Import_Failures_${new Date().toISOString().split('T')[0]}.csv`;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
     };
 
     const handleFileChange = async (event: React.ChangeEvent<HTMLInputElement>) => {
@@ -175,62 +250,126 @@ export const PatientsView: React.FC<PatientsViewProps> = ({ onNavigateToLeads, u
         const reader = new FileReader();
         reader.onload = async (e) => {
             const text = e.target?.result as string;
-            if (!text) return;
+            if (!text) {
+                if (fileInputRef.current) fileInputRef.current.value = '';
+                return;
+            }
 
-            const rows = text.split('\n').map(row => row.split(','));
-            const startIndex = rows[0][0] && (rows[0][0].toLowerCase().includes('uhid') || rows[0][0].toLowerCase().includes('name')) ? 1 : 0;
+            const parsed = parsePatientCsv(text);
+            if (parsed.headerError) {
+                toast.error(parsed.headerError);
+                setImportSummary({
+                    fileName: file.name,
+                    totalRows: parsed.totalInputRows,
+                    processedRows: 0,
+                    currentBatch: 0,
+                    totalBatches: 0,
+                    inserted: 0,
+                    alreadyImported: 0,
+                    failed: 0,
+                    failures: [],
+                    rawHeaders: parsed.rawHeaders,
+                    rawCellsByRow: parsed.rawCellsByRow,
+                    interruptedError: parsed.headerError,
+                    completed: true,
+                });
+                if (fileInputRef.current) fileInputRef.current.value = '';
+                return;
+            }
 
-            let successCount = 0;
-            let errorCount = 0;
+            const BATCH_SIZE = 250;
+            const totalBatches = Math.ceil(parsed.validRows.length / BATCH_SIZE);
+            let inserted = 0;
+            let alreadyImported = 0;
+            let failed = parsed.failures.length;
+            let processedRows = parsed.failures.length;
+            const allFailures: CsvRowFailure[] = [...parsed.failures];
+            let interruptedError: string | undefined;
 
-            for (let i = startIndex; i < rows.length; i++) {
-                const cols = rows[i].map(c => c.trim().replace(/^"|"$/g, ''));
-                if (cols.length < 2 || !cols[1]) continue; // Skip empty rows or rows without name
+            setIsImporting(true);
+            setImportSummary({
+                fileName: file.name,
+                totalRows: parsed.totalInputRows,
+                processedRows,
+                currentBatch: 0,
+                totalBatches,
+                inserted,
+                alreadyImported,
+                failed,
+                failures: [...allFailures],
+                rawHeaders: parsed.rawHeaders,
+                rawCellsByRow: parsed.rawCellsByRow,
+                completed: false,
+            });
 
-                const [
-                    uhid, name, gender, mobile, email, dob, age, 
-                    maritalStatus, bloodGroup, aadhar, house, street, 
-                    area, city, district, state, postalCode, regDate, status
-                ] = cols;
-
+            for (let b = 0; b < totalBatches; b++) {
+                const batch = parsed.validRows.slice(b * BATCH_SIZE, (b + 1) * BATCH_SIZE);
                 try {
-                    const patientData = {
-                        uhid: uhid || undefined,
-                        name,
-                        gender: gender || 'Female',
-                        mobile,
-                        phone: mobile,
-                        email: email || undefined,
-                        dob: dob || undefined,
-                        age: age || undefined,
-                        marital_status: maritalStatus || 'Married',
-                        blood_group: bloodGroup || undefined,
-                        aadhar: aadhar || undefined,
-                        house: house || undefined,
-                        street: street || undefined,
-                        area: area || undefined,
-                        city: city || undefined,
-                        district: district || undefined,
-                        state: state || undefined,
-                        postal_code: postalCode || undefined,
-                        registration_date: regDate || new Date().toISOString().split('T')[0],
-                        status: status || 'Active'
-                    };
+                    const res = await api.bulkImportPatients(batch);
+                    const batchData = res?.data;
+                    inserted += batchData?.inserted ?? 0;
+                    alreadyImported += batchData?.alreadyImported ?? 0;
+                    failed += batchData?.failed ?? 0;
+                    if (Array.isArray(batchData?.failures) && batchData.failures.length > 0) {
+                        allFailures.push(
+                            ...batchData.failures.map((bf) => ({
+                                ...bf,
+                                rawCells: parsed.rawCellsByRow[bf.row],
+                            })),
+                        );
+                    }
+                    processedRows += batch.length;
 
-                    console.log('Importing patient:', name, patientData);
-                    await api.createPatient(patientData);
-                    successCount++;
-                } catch (err) {
-                    console.error('Failed to import patient:', name, err);
-                    errorCount++;
+                    setImportSummary({
+                        fileName: file.name,
+                        totalRows: parsed.totalInputRows,
+                        processedRows,
+                        currentBatch: b + 1,
+                        totalBatches,
+                        inserted,
+                        alreadyImported,
+                        failed,
+                        failures: [...allFailures],
+                        rawHeaders: parsed.rawHeaders,
+                        rawCellsByRow: parsed.rawCellsByRow,
+                        completed: false,
+                    });
+                } catch (err: any) {
+                    interruptedError = `Upload interrupted at batch ${b + 1} of ${totalBatches}: ${err?.message || 'Request failed'}. Committed batches are preserved; you can safely re-upload this CSV to resume.`;
+                    break;
                 }
             }
 
-            toast.error(`Import Complete!\nSuccess: ${successCount}\nFailed: ${errorCount}`);
-            if (successCount > 0) {
+            allFailures.sort((a, b) => a.row - b.row);
+            setImportSummary({
+                fileName: file.name,
+                totalRows: parsed.totalInputRows,
+                processedRows,
+                currentBatch: totalBatches,
+                totalBatches,
+                inserted,
+                alreadyImported,
+                failed,
+                failures: allFailures,
+                rawHeaders: parsed.rawHeaders,
+                rawCellsByRow: parsed.rawCellsByRow,
+                interruptedError,
+                completed: true,
+            });
+            setIsImporting(false);
+
+            if (interruptedError) {
+                toast.error(`Import interrupted after ${inserted + alreadyImported} rows (${inserted} inserted).`);
+            } else if (failed > 0) {
+                toast(`Import finished: ${inserted} inserted, ${alreadyImported} already imported, ${failed} failed.`);
+            } else {
+                toast.success(`Import complete: ${inserted} inserted, ${alreadyImported} already imported.`);
+            }
+
+            if (inserted > 0) {
                 fetchPatients();
             }
-            if (fileInputRef.current) fileInputRef.current.value = ''; // Reset
+            if (fileInputRef.current) fileInputRef.current.value = '';
         };
         reader.readAsText(file);
     };
@@ -239,13 +378,7 @@ export const PatientsView: React.FC<PatientsViewProps> = ({ onNavigateToLeads, u
     const [isBookingModalOpen, setIsBookingModalOpen] = useState(false);
     const [patientForBooking, setPatientForBooking] = useState<Patient | null>(null);
 
-    const filteredPatients = patients.filter(patient => {
-        const matchesStatus = filterStatus === 'All Patients' || (patient.status && String(patient.status).toLowerCase() === filterStatus.toLowerCase());
-        const matchesGender = filterGender === 'All Genders' || (patient.gender && String(patient.gender).toLowerCase() === filterGender.toLowerCase());
-        const matchesMonth = !filterMonth || (patient.registrationDate && String(patient.registrationDate).startsWith(filterMonth));
-
-        return matchesStatus && matchesGender && matchesMonth;
-    });
+    const filteredPatients = patients;
 
     const handleBookingConfirm = (details: unknown) => {
         console.log('Booking confirmed for:', patientForBooking?.name, details);
@@ -253,11 +386,15 @@ export const PatientsView: React.FC<PatientsViewProps> = ({ onNavigateToLeads, u
         setPatientForBooking(null);
     };
 
-    // Calculate Summary Metrics
-    const totalPatients = patients.length;
-    const activePatients = patients.filter(p => p.status === 'Active').length;
+    // Summary Metrics (clinic-wide totals from backend, with page fallback only before first load)
     const currentMonth = new Date().toISOString().substring(0, 7);
-    const newThisMonth = patients.filter(p => p.registrationDate && p.registrationDate.startsWith(currentMonth)).length;
+    const totalPatients = summaryMetrics ? summaryMetrics.totalPatients : totalItems || patients.length;
+    const activePatients = summaryMetrics
+        ? summaryMetrics.activeCases
+        : patients.filter(p => p.status === 'Active').length;
+    const newThisMonth = summaryMetrics
+        ? summaryMetrics.newThisMonth
+        : patients.filter(p => p.registrationDate && p.registrationDate.startsWith(currentMonth)).length;
 
     return (
         <div className="flex flex-col h-full gap-4 lg:gap-6 relative">
@@ -267,7 +404,7 @@ export const PatientsView: React.FC<PatientsViewProps> = ({ onNavigateToLeads, u
                 <Card className="p-3 sm:p-3.5 flex items-center justify-between shadow-2xs">
                     <div>
                         <p className="text-[11px] font-semibold text-slate-500 uppercase tracking-tight mb-0.5">Total Patients</p>
-                        <h3 className="text-xl font-black text-slate-900">{totalPatients}</h3>
+                        <h3 className="text-xl font-black text-slate-900">{totalPatients.toLocaleString()}</h3>
                     </div>
                     <div className="w-8 h-8 rounded-md bg-sky-50 flex items-center justify-center text-brand-primary border border-sky-100">
                         <Users size={16} />
@@ -276,7 +413,7 @@ export const PatientsView: React.FC<PatientsViewProps> = ({ onNavigateToLeads, u
                 <Card className="p-3 sm:p-3.5 flex items-center justify-between shadow-2xs">
                     <div>
                         <p className="text-[11px] font-semibold text-slate-500 uppercase tracking-tight mb-0.5">Active Cases</p>
-                        <h3 className="text-xl font-black text-slate-900">{activePatients}</h3>
+                        <h3 className="text-xl font-black text-slate-900">{activePatients.toLocaleString()}</h3>
                     </div>
                     <div className="w-8 h-8 rounded-md bg-emerald-50 flex items-center justify-center text-emerald-600 border border-emerald-100">
                         <Activity size={16} />
@@ -285,7 +422,7 @@ export const PatientsView: React.FC<PatientsViewProps> = ({ onNavigateToLeads, u
                 <Card className="p-3 sm:p-3.5 flex items-center justify-between shadow-2xs">
                     <div>
                         <p className="text-[11px] font-semibold text-slate-500 uppercase tracking-tight mb-0.5">New This Month</p>
-                        <h3 className="text-xl font-black text-slate-900">+{newThisMonth}</h3>
+                        <h3 className="text-xl font-black text-slate-900">+{newThisMonth.toLocaleString()}</h3>
                     </div>
                     <div className="w-8 h-8 rounded-md bg-blue-50 flex items-center justify-center text-blue-600 border border-blue-100">
                         <Calendar size={16} />
@@ -304,28 +441,50 @@ export const PatientsView: React.FC<PatientsViewProps> = ({ onNavigateToLeads, u
                             <Input
                                 placeholder="Search by name, UHID, mobile..."
                                 value={searchTerm}
-                                onChange={(e) => setSearchTerm(e.target.value)}
+                                onChange={(e) => {
+                                    setCurrentPage(1);
+                                    setSearchTerm(e.target.value);
+                                }}
                                 className="w-full text-xs"
                             />
                         </div>
 
-                        <select value={filterStatus} onChange={(e) => setFilterStatus(e.target.value)} className="bg-white border border-brand-border rounded-md px-2.5 py-1.5 text-xs font-medium text-slate-700 outline-none focus:border-brand-primary transition-colors shadow-2xs cursor-pointer h-8.5">
+                        <select
+                            value={filterStatus}
+                            onChange={(e) => {
+                                setCurrentPage(1);
+                                setFilterStatus(e.target.value);
+                            }}
+                            className="bg-white border border-brand-border rounded-md px-2.5 py-1.5 text-xs font-medium text-slate-700 outline-none focus:border-brand-primary transition-colors shadow-2xs cursor-pointer h-8.5"
+                        >
                             <option value="All Patients">All Patients</option>
                             <option value="Active">Active</option>
+                            <option value="In Active">In Active</option>
                             <option value="Discharged">Discharged</option>
                             <option value="Archived">Archived</option>
                         </select>
 
-                        <select value={filterGender} onChange={(e) => setFilterGender(e.target.value)} className="bg-white border border-brand-border rounded-md px-2.5 py-1.5 text-xs font-medium text-slate-700 outline-none focus:border-brand-primary transition-colors shadow-2xs cursor-pointer h-8.5">
+                        <select
+                            value={filterGender}
+                            onChange={(e) => {
+                                setCurrentPage(1);
+                                setFilterGender(e.target.value);
+                            }}
+                            className="bg-white border border-brand-border rounded-md px-2.5 py-1.5 text-xs font-medium text-slate-700 outline-none focus:border-brand-primary transition-colors shadow-2xs cursor-pointer h-8.5"
+                        >
                             <option value="All Genders">All Genders</option>
                             <option value="Female">Female</option>
                             <option value="Male">Male</option>
+                            <option value="Other">Other</option>
                         </select>
 
                         <input 
                             type="month" 
                             value={filterMonth} 
-                            onChange={(e) => setFilterMonth(e.target.value)} 
+                            onChange={(e) => {
+                                setCurrentPage(1);
+                                setFilterMonth(e.target.value);
+                            }} 
                             className="bg-white border border-brand-border rounded-md px-2.5 py-1.5 text-xs font-medium text-slate-700 outline-none focus:border-brand-primary transition-colors shadow-2xs cursor-pointer h-8.5"
                             title="Filter by Registration Month"
                         />
@@ -333,6 +492,7 @@ export const PatientsView: React.FC<PatientsViewProps> = ({ onNavigateToLeads, u
                         {(searchTerm || filterStatus !== 'All Patients' || filterGender !== 'All Genders' || filterMonth) && (
                             <button
                                 onClick={() => {
+                                    setCurrentPage(1);
                                     setSearchTerm('');
                                     setFilterStatus('All Patients');
                                     setFilterGender('All Genders');
@@ -366,9 +526,10 @@ export const PatientsView: React.FC<PatientsViewProps> = ({ onNavigateToLeads, u
                             variant="outline"
                             size="sm"
                             onClick={handleImportClick}
+                            disabled={isImporting}
                             title="Import from CSV"
                         >
-                            <Upload size={13} className="mr-1.5" /> Import
+                            <Upload size={13} className="mr-1.5" /> {isImporting ? 'Importing...' : 'Import'}
                         </Button>
                         <Button
                             variant="primary"
@@ -382,6 +543,57 @@ export const PatientsView: React.FC<PatientsViewProps> = ({ onNavigateToLeads, u
                         </Button>
                     </div>
                 </div>
+
+                {/* Import Progress & Summary Banner */}
+                {importSummary && (
+                    <div className="px-3.5 py-2.5 border-b border-brand-border bg-sky-50/60 flex flex-col gap-2 text-xs">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex flex-wrap items-center gap-3">
+                                <span className="font-bold text-slate-800">
+                                    {isImporting
+                                        ? `Importing ${importSummary.fileName} (Batch ${importSummary.currentBatch}/${importSummary.totalBatches})...`
+                                        : `Import Summary — ${importSummary.fileName}`}
+                                </span>
+                                <span className="text-slate-600">Total: <strong>{importSummary.totalRows}</strong></span>
+                                <span className="text-emerald-700">Inserted: <strong>{importSummary.inserted}</strong></span>
+                                <span className="text-sky-700">Already Imported: <strong>{importSummary.alreadyImported}</strong></span>
+                                <span className={importSummary.failed > 0 ? 'text-rose-700' : 'text-slate-600'}>
+                                    Failed: <strong>{importSummary.failed}</strong>
+                                </span>
+                            </div>
+                            <div className="flex items-center gap-2">
+                                {importSummary.failures.length > 0 && (
+                                    <Button
+                                        variant="outline"
+                                        size="sm"
+                                        onClick={handleDownloadFailureReport}
+                                    >
+                                        <Download size={12} className="mr-1" /> Download Failure Report ({importSummary.failures.length})
+                                    </Button>
+                                )}
+                                {!isImporting && (
+                                    <button
+                                        onClick={() => setImportSummary(null)}
+                                        className="text-xs font-semibold text-slate-500 hover:text-slate-800 px-2 py-1"
+                                    >
+                                        Dismiss
+                                    </button>
+                                )}
+                            </div>
+                        </div>
+                        {importSummary.totalRows > 0 && (
+                            <div className="w-full h-1.5 bg-slate-200 rounded-full overflow-hidden">
+                                <div
+                                    className="h-full bg-brand-primary transition-all duration-200"
+                                    style={{ width: `${Math.min(100, Math.round((importSummary.processedRows / importSummary.totalRows) * 100))}%` }}
+                                />
+                            </div>
+                        )}
+                        {importSummary.interruptedError && (
+                            <p className="text-rose-700 font-medium">{importSummary.interruptedError}</p>
+                        )}
+                    </div>
+                )}
 
                 {/* Table */}
                 <div className="flex-1 overflow-auto custom-scrollbar">
