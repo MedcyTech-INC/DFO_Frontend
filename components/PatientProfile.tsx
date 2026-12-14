@@ -19,6 +19,7 @@ import toast from 'react-hot-toast';
 import AbhaIntegrationWidget from './AbhaIntegrationWidget';
 import { IvfCaseSheetSuite } from './specialties/ivf/IvfCaseSheetSuite';
 import { PatientFollowUps } from './PatientFollowUps';
+import { getOriginalPatientId } from '../utils/patientIdUtils';
 
 
 interface PatientProfileProps {
@@ -37,6 +38,7 @@ const MOCK_DOCUMENTS: PatientDocument[] = [];
 
 export const PatientProfile: React.FC<PatientProfileProps> = ({ patient: initialPatient, onClose, userRole, onCompleteConsultation, onPatientUpdate, initialTab = 'overview' }) => {
     const [patient, setPatient] = useState<Patient>(initialPatient);
+    const originalPatientId = getOriginalPatientId(patient);
     const [activeTab, setActiveTab] = useState<string>(initialTab);
     const [isEditing, setIsEditing] = useState(false);
     const [isBookingModalOpen, setIsBookingModalOpen] = useState(false);
@@ -611,6 +613,8 @@ export const PatientProfile: React.FC<PatientProfileProps> = ({ patient: initial
                                 <span className="flex items-center font-medium text-slate-700"><Phone size={12} className="mr-1 text-slate-400 flex-shrink-0" /> {patient.mobile}</span>
                                 {patient.email && <span className="hidden md:flex items-center font-medium text-slate-700"><Mail size={12} className="mr-1 text-slate-400 flex-shrink-0" /> {patient.email}</span>}
                                 <span className="px-2 py-0.5 bg-slate-100 rounded-md text-[11px] font-mono font-bold text-slate-700 border border-slate-200">ID: {patient.id.slice(0, 8)}</span>
+                                <span className="px-2 py-0.5 bg-slate-100 rounded-md text-[11px] font-mono font-bold text-slate-700 border border-slate-200">OPDesk Patient ID: {patient.uhid || '—'}</span>
+                                <span className="px-2 py-0.5 bg-slate-100 rounded-md text-[11px] font-mono font-bold text-slate-700 border border-slate-200">Original Patient ID: {originalPatientId || '—'}</span>
                                 {patient.gender && <span className="px-2 py-0.5 bg-sky-50 text-sky-700 border border-sky-200 rounded-md font-bold text-xs">{patient.gender}</span>}
                                 {patient.age && <span className="px-2 py-0.5 bg-sky-50 text-sky-700 border border-sky-200 rounded-md font-bold text-xs">{patient.age} Yrs</span>}
                                 {patient.bloodGroup && <span className="px-2 py-0.5 bg-rose-50 text-rose-700 border border-rose-200 rounded-md text-xs font-bold">{patient.bloodGroup}</span>}
@@ -1029,6 +1033,10 @@ export const PatientProfile: React.FC<PatientProfileProps> = ({ patient: initial
                                                                         <input name="uhid" defaultValue={patient.uhid} id="edit-uhid" className="w-full text-xs font-semibold text-slate-900 border border-slate-300 rounded-lg px-2.5 py-1.5 outline-none focus:border-sky-500" />
                                                                     </div>
                                                                     <div>
+                                                                        <label className="text-[11px] font-bold text-slate-500 uppercase block mb-1">Original Patient ID</label>
+                                                                        <input readOnly value={originalPatientId || '—'} className="w-full text-xs font-mono font-semibold text-slate-600 bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5 outline-none cursor-not-allowed" />
+                                                                    </div>
+                                                                    <div>
                                                                         <label className="text-[11px] font-bold text-slate-500 uppercase block mb-1">Aadhar ID</label>
                                                                         <input name="aadhar" defaultValue={patient.aadhar} id="edit-aadhar" className="w-full text-xs font-semibold text-slate-900 border border-slate-300 rounded-lg px-2.5 py-1.5 outline-none focus:border-sky-500" />
                                                                     </div>
@@ -1053,8 +1061,12 @@ export const PatientProfile: React.FC<PatientProfileProps> = ({ patient: initial
                                                             ) : (
                                                                 <div className="grid grid-cols-2 gap-3.5 bg-slate-50/70 p-3.5 rounded-xl border border-slate-200/60">
                                                                     <div>
-                                                                        <dt className="text-[10px] font-bold uppercase tracking-wider text-slate-400">UHID</dt>
-                                                                        <dd className="font-mono text-xs font-bold text-slate-900 mt-0.5">{patient.uhid || 'JAN-2026-038'}</dd>
+                                                                        <dt className="text-[10px] font-bold uppercase tracking-wider text-slate-400">OPDesk Patient ID (UHID)</dt>
+                                                                        <dd className="font-mono text-xs font-bold text-slate-900 mt-0.5">{patient.uhid || '—'}</dd>
+                                                                    </div>
+                                                                    <div>
+                                                                        <dt className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Original Patient ID</dt>
+                                                                        <dd className="font-mono text-xs font-bold text-slate-900 mt-0.5">{originalPatientId || '—'}</dd>
                                                                     </div>
                                                                     <div>
                                                                         <dt className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Aadhar ID</dt>

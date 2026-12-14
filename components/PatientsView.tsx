@@ -13,6 +13,7 @@ import { Input } from './ui/Input';
 import toast from 'react-hot-toast';
 import { Pagination } from './Pagination';
 import { CsvRowFailure, parsePatientCsv } from '../utils/patientCsvParser';
+import { getOriginalPatientId } from '../utils/patientIdUtils';
 
 
 interface PatientsViewProps {
@@ -110,6 +111,8 @@ export const PatientsView: React.FC<PatientsViewProps> = ({ onNavigateToLeads, u
                 maritalStatus: item.maritalStatus || item.marital_status || '-',
                 referralDoctor: item.referralDoctor || item.referral_doctor || '',
                 aadhar: item.aadhar || item.aadhar_id || '-',
+                extra_details: item.extra_details || item.extraDetails || undefined,
+                originalPatientId: getOriginalPatientId(item),
             }));
 
             // Sort by latest registration date
@@ -439,7 +442,7 @@ export const PatientsView: React.FC<PatientsViewProps> = ({ onNavigateToLeads, u
                     <div className="flex flex-wrap items-center gap-2 w-full xl:w-auto">
                         <div className="flex items-center w-full sm:w-auto sm:min-w-[220px]">
                             <Input
-                                placeholder="Search by name, UHID, mobile..."
+                                placeholder="Search by name, UHID, Original ID, mobile..."
                                 value={searchTerm}
                                 onChange={(e) => {
                                     setCurrentPage(1);
@@ -600,7 +603,7 @@ export const PatientsView: React.FC<PatientsViewProps> = ({ onNavigateToLeads, u
                     <table className="w-full text-left border-collapse">
                         <thead className="bg-slate-50 sticky top-0 z-10 border-b border-brand-border">
                             <tr>
-                                <th className="px-3.5 py-2.5 text-[11px] font-semibold text-slate-500 uppercase tracking-tight">Patient Name / UHID</th>
+                                <th className="px-3.5 py-2.5 text-[11px] font-semibold text-slate-500 uppercase tracking-tight">Patient Name / IDs</th>
                                 <th className="px-3.5 py-2.5 text-[11px] font-semibold text-slate-500 uppercase tracking-tight">Contact</th>
                                 <th className="px-3.5 py-2.5 text-[11px] font-semibold text-slate-500 uppercase tracking-tight">Gender</th>
                                 <th className="px-3.5 py-2.5 text-[11px] font-semibold text-slate-500 uppercase tracking-tight">Reg. Date</th>
@@ -622,7 +625,11 @@ export const PatientsView: React.FC<PatientsViewProps> = ({ onNavigateToLeads, u
                                             </div>
                                             <div>
                                                 <p className="font-bold text-slate-900 text-xs group-hover:text-brand-primary transition-colors">{patient.name}</p>
-                                                <p className="text-[11px] text-slate-400 font-mono">{patient.uhid}</p>
+                                                <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-slate-500 mt-0.5">
+                                                    <span>OPDesk Patient ID: <span className="font-mono text-slate-600">{patient.uhid}</span></span>
+                                                    <span className="text-slate-300">|</span>
+                                                    <span>Original Patient ID: <span className="font-mono text-slate-600">{getOriginalPatientId(patient) || '—'}</span></span>
+                                                </div>
                                             </div>
                                         </div>
                                     </td>

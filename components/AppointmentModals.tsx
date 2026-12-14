@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { X, Calendar, Clock, User, MapPin, Phone, Mail, Stethoscope, FileText, CheckCircle2, Search } from 'lucide-react';
 import { Appointment } from '../types';
 import { api } from '../services/api';
+import { getOriginalPatientId } from '../utils/patientIdUtils';
 import { useDoctors } from '../hooks/useDoctors';
 import toast from 'react-hot-toast';
 
@@ -156,10 +157,12 @@ export const BookAppointmentModal: React.FC<BookAppointmentModalProps> = ({ isOp
                 console.warn('Patient search failed', error);
                 // Fallback to client side filtering of passed patients if available
                 if (initialPatients) {
+                    const qLower = debouncedSearchQuery.toLowerCase();
                     const fallback = initialPatients.filter(p =>
-                    (p.name?.toLowerCase().includes(debouncedSearchQuery.toLowerCase()) ||
+                    (p.name?.toLowerCase().includes(qLower) ||
                         p.phone?.includes(debouncedSearchQuery) ||
-                        p.uhid?.toLowerCase().includes(debouncedSearchQuery.toLowerCase()))
+                        p.uhid?.toLowerCase().includes(qLower) ||
+                        (getOriginalPatientId(p) || '').toLowerCase().includes(qLower))
                     ).slice(0, 5);
                     setSearchResults(fallback);
                 }
@@ -355,7 +358,7 @@ export const BookAppointmentModal: React.FC<BookAppointmentModalProps> = ({ isOp
                                                     setSearchQuery(e.target.value);
                                                     setShowResults(true);
                                                 }}
-                                                placeholder="Search by Patient Name, Mobile Number or UHID..."
+                                                placeholder="Search by Patient Name, Mobile Number, UHID or Original ID..."
                                                 className="w-full pl-12 pr-4 py-3 bg-brand-surface border border-brand-border rounded-xl text-sm font-medium text-brand-textPrimary outline-none focus:border-brand-primary focus:ring-4 focus:ring-brand-primary/10 transition-all shadow-sm"
                                                 autoFocus
                                             />

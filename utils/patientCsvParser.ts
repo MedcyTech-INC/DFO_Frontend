@@ -1,6 +1,6 @@
 export interface ParsedPatientRow {
   row: number;
-  uhid?: string;
+  external_patient_id?: string;
   name: string;
   gender?: string;
   mobile: string;
@@ -17,6 +17,7 @@ export interface ParsedPatientRow {
   district?: string;
   state?: string;
   postal_code?: string;
+  location?: string;
   registration_date?: string;
   status?: string;
   referral_doctor?: string;
@@ -73,6 +74,15 @@ const LEGACY_POSITIONAL_KEYS = [
 const HEADER_ALIASES: Record<string, string> = {
   patientid: 'uhid',
   'patient id': 'uhid',
+  'original sparta patient id': 'uhid',
+  'sparta patient id': 'uhid',
+  'original patient id': 'uhid',
+  'sparta id': 'uhid',
+  'external patient id': 'uhid',
+  'external id': 'uhid',
+  'legacy patient id': 'uhid',
+  'source patient id': 'uhid',
+  'emr id': 'uhid',
   uhid: 'uhid',
   name: 'name',
   'patient name': 'name',
@@ -102,10 +112,19 @@ const HEADER_ALIASES: Record<string, string> = {
   aadhar: 'aadhar',
   aadhaar: 'aadhar',
   house: 'house',
+  'house / door no': 'house',
   street: 'street',
   address: 'street',
+  'street / address': 'street',
   area: 'area',
   locality: 'area',
+  'area / locality': 'area',
+  branch: 'location',
+  location: 'location',
+  'branch / location': 'location',
+  'branch name': 'location',
+  center: 'location',
+  centre: 'location',
   city: 'city',
   district: 'district',
   state: 'state',
@@ -127,21 +146,25 @@ const HEADER_ALIASES: Record<string, string> = {
   doctor: 'treatment_doctor',
   'referred details': 'referral_doctor',
   referred_details: 'referral_doctor',
+  'referral details': 'referral_doctor',
   'referral doctor': 'referral_doctor',
   referral_doctor: 'referral_doctor',
   surrogate: 'surrogate',
   nationality: 'nationality',
   education: 'education',
   'referred type': 'referred_type',
+  'referral type': 'referred_type',
   referred_type: 'referred_type',
   'marketing person': 'marketing_person',
   marketing_person: 'marketing_person',
   'reason of visit': 'reason_of_visit',
+  'reason for visit': 'reason_of_visit',
   reason_of_visit: 'reason_of_visit',
   'visit reason': 'reason_of_visit',
   visit_reason: 'reason_of_visit',
   'reg.by': 'reg_by',
   'reg by': 'reg_by',
+  'registered by': 'reg_by',
   reg_by: 'reg_by',
 };
 
@@ -409,7 +432,13 @@ export function parsePatientCsv(rawText: string): ParsePatientCsvResult {
     const mappedKey = HEADER_ALIASES[normalized];
     if (mappedKey) {
       recognizedCount++;
-      if (normalized === 'patientid' || normalized === 'patient id') {
+      if (
+        normalized === 'patientid' ||
+        normalized === 'patient id' ||
+        normalized === 'original sparta patient id' ||
+        normalized === 'sparta patient id' ||
+        normalized === 'sparta id'
+      ) {
         hasPatientIdHeader = true;
       }
       if (columnIndexMap[mappedKey] === undefined) {
@@ -495,6 +524,7 @@ export function parsePatientCsv(rawText: string): ParsePatientCsvResult {
     const house = cleanText(getCell(cells, 'house'));
     const street = cleanText(getCell(cells, 'street'));
     const area = cleanText(getCell(cells, 'area'));
+    const location = cleanText(getCell(cells, 'location'));
     const city = cleanText(getCell(cells, 'city'));
     const district = cleanText(getCell(cells, 'district'));
     const state = cleanText(getCell(cells, 'state'));
@@ -513,9 +543,6 @@ export function parsePatientCsv(rawText: string): ParsePatientCsvResult {
 
     const rowErrors: string[] = [];
 
-    if (hasPatientIdHeader && !rawUhid) {
-      rowErrors.push('Missing PatientId');
-    }
     if (!name) {
       rowErrors.push('Missing Name');
     }
@@ -586,6 +613,8 @@ export function parsePatientCsv(rawText: string): ParsePatientCsvResult {
 
       const extra_details: Record<string, any> = hasSpartaFields
         ? {
+            ...(rawUhid ? { external_patient_id: rawUhid } : {}),
+            ...(location ? { branch: location } : {}),
             source: 'sparta',
             sparta: {
               patient_id: rawUhid || null,
@@ -603,11 +632,14 @@ export function parsePatientCsv(rawText: string): ParsePatientCsvResult {
               status_raw: rawStatus || null,
             },
           }
-        : {};
+        : {
+            ...(rawUhid ? { external_patient_id: rawUhid } : {}),
+            ...(location ? { branch: location } : {}),
+          };
 
       parsedRow = {
         row: rowNumber,
-        uhid: rawUhid || undefined,
+        external_patient_id: rawUhid || undefined,
         name,
         gender: gender ?? (useLegacyPositional ? 'Female' : undefined),
         mobile: phone.formatted,
@@ -624,6 +656,7 @@ export function parsePatientCsv(rawText: string): ParsePatientCsvResult {
         district: district || undefined,
         state: state || undefined,
         postal_code: postalCode || undefined,
+        location: location || undefined,
         registration_date: regParsed.date,
         status: rawStatus || 'Active',
         referral_doctor: referralDoctor || undefined,
@@ -643,63 +676,24 @@ export function parsePatientCsv(rawText: string): ParsePatientCsvResult {
     });
   }
 
-  // Whole-file pass: reject ALL rows sharing any duplicate PatientId, then check same (Name + Phone) across distinct PatientIds
+  // External Patient IDs are optional reference metadata and may be duplicated across records.
+  // Internal UHIDs are generated by the backend; only format/required errors reject rows here.
   const failures: CsvRowFailure[] = [];
-  const afterUhidCheck: ParsedPatientRow[] = [];
+  const validRows: ParsedPatientRow[] = [];
 
   for (const cand of rowCandidates) {
-    const dupRows = cand.rawUhid ? uhidRecordRows.get(cand.rawUhid) : undefined;
-    const dupReason =
-      dupRows && dupRows.length > 1
-        ? `Duplicate PatientId "${cand.rawUhid}" appears ${dupRows.length} times in CSV (rows ${dupRows.join(', ')}) — all matching rows rejected; keep or fix only one`
-        : undefined;
-
-    if (dupReason || cand.rowErrors.length > 0 || !cand.parsedRow) {
-      const reasons = dupReason ? [dupReason, ...cand.rowErrors] : cand.rowErrors;
+    if (cand.rowErrors.length > 0 || !cand.parsedRow) {
       failures.push({
         row: cand.rowNumber,
         patientId: cand.rawUhid,
         name: cand.name,
         phone: cand.rawPhone,
-        reason: reasons.join('; '),
+        reason: cand.rowErrors.join('; '),
         rawCells: cand.rawCells,
       });
       continue;
     }
-
-    afterUhidCheck.push(cand.parsedRow);
-  }
-
-  // Group remaining rows with explicit PatientIds by (last10_phone + lowercase_name)
-  const personGroups = new Map<string, ParsedPatientRow[]>();
-  for (const row of afterUhidCheck) {
-    if (!row.uhid) continue;
-    const key = `${getLast10DigitsOrFull(row.mobile)}|${row.name.toLowerCase()}`;
-    const grp = personGroups.get(key) || [];
-    grp.push(row);
-    personGroups.set(key, grp);
-  }
-
-  const validRows: ParsedPatientRow[] = [];
-  for (const row of afterUhidCheck) {
-    if (row.uhid) {
-      const key = `${getLast10DigitsOrFull(row.mobile)}|${row.name.toLowerCase()}`;
-      const grp = personGroups.get(key);
-      if (grp && grp.length > 1) {
-        const uhids = grp.map((g) => g.uhid).join(', ');
-        const rowNums = grp.map((g) => g.row).join(', ');
-        failures.push({
-          row: row.row,
-          patientId: row.uhid,
-          name: row.name,
-          phone: row.mobile,
-          reason: `Possible duplicate person "${row.name}" with phone "${row.mobile}" under multiple PatientIds (${uhids}) on rows ${rowNums} — all matching rows rejected`,
-          rawCells: rawCellsByRow[row.row],
-        });
-        continue;
-      }
-    }
-    validRows.push(row);
+    validRows.push(cand.parsedRow);
   }
 
   failures.sort((a, b) => a.row - b.row);

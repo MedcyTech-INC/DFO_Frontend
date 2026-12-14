@@ -73,6 +73,8 @@ export interface Patient {
     phone: string;
     location?: string;
     assignedDoctorId?: string;
+    extra_details?: Record<string, any>;
+    originalPatientId?: string | null;
 
     referralDoctor?: string;
     registrationDate: string;
