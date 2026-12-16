@@ -458,6 +458,7 @@ export const api = {
         status?: string;
         gender?: string;
         month?: string;
+        scope?: 'org';
     }) => {
         const searchParams = new URLSearchParams();
         if (params) {
@@ -628,6 +629,35 @@ export const api = {
         return fetchJson<any>(`${API_BASE_URL}/api/v1/clinics/patients/${patientId}/medical-history/${historyId}`, {
             method: 'DELETE',
             headers: getHeaders()
+        });
+    },
+
+    getPatientTreatments: async (patientId: string) => {
+        return fetchJson<any>(`${API_BASE_URL}/api/v1/clinics/patients/${patientId}/treatments`, {
+            headers: getHeaders()
+        });
+    },
+
+    createPatientTreatment: async (
+        patientId: string,
+        data: { treatment_name: string; description?: string; status?: string; cost?: number; parent_treatment_id?: string }
+    ) => {
+        return fetchJson<any>(`${API_BASE_URL}/api/v1/clinics/patients/${patientId}/treatments`, {
+            method: 'POST',
+            headers: getHeaders(),
+            body: JSON.stringify(data)
+        });
+    },
+
+    updatePatientTreatment: async (
+        patientId: string,
+        treatmentId: string,
+        data: { treatment_name?: string; description?: string; status?: string; cost?: number; cascade_children?: boolean }
+    ) => {
+        return fetchJson<any>(`${API_BASE_URL}/api/v1/clinics/patients/${patientId}/treatments/${treatmentId}`, {
+            method: 'PUT',
+            headers: getHeaders(),
+            body: JSON.stringify(data)
         });
     },
 
@@ -1370,6 +1400,51 @@ export const api = {
         return fetchJson<any>(`${API_BASE_URL}/api/v1/superadmin/clinics/${id}`, {
             method: 'DELETE',
             headers: getHeaders()
+        });
+    },
+
+    // --- Multi-Branch Support ---
+    switchBranch: async (clinic_id: string) => {
+        return fetchJson<any>(`${API_BASE_URL}/api/auth/switch-branch`, {
+            method: 'POST',
+            headers: getHeaders(),
+            body: JSON.stringify({ clinic_id })
+        });
+    },
+
+    setDoctorBranches: async (userId: string, clinic_ids: string[]) => {
+        return fetchJson<any>(`${API_BASE_URL}/api/v1/clinics/users/${userId}/branches`, {
+            method: 'POST',
+            headers: getHeaders(),
+            body: JSON.stringify({ clinic_ids })
+        });
+    },
+
+    getBranchCapabilities: async () => {
+        return fetchJson<any>(`${API_BASE_URL}/api/v1/clinics/branches/capabilities`, {
+            headers: getHeaders()
+        });
+    },
+
+    createOrgBranch: async (data: { name: string; branch_code: string; specialty?: string; address?: string; contact_phone?: string; contact_email?: string }) => {
+        return fetchJson<any>(`${API_BASE_URL}/api/v1/clinics/branches`, {
+            method: 'POST',
+            headers: getHeaders(),
+            body: JSON.stringify(data)
+        });
+    },
+
+    getOrgBranches: async () => {
+        return fetchJson<any>(`${API_BASE_URL}/api/v1/clinics/branches`, {
+            headers: getHeaders()
+        });
+    },
+
+    updateOrgBranch: async (id: string, data: { name?: string; branch_code?: string; specialty?: string; address?: string; contact_phone?: string; contact_email?: string }) => {
+        return fetchJson<any>(`${API_BASE_URL}/api/v1/clinics/branches/${id}`, {
+            method: 'PATCH',
+            headers: getHeaders(),
+            body: JSON.stringify(data)
         });
     },
 

@@ -6,14 +6,25 @@ export enum UserRole {
     CRO = 'CRO'
 }
 
+export interface BranchOption {
+    clinic_id: string;
+    name: string;
+    branch_code: string | null;
+    specialty: string | null;
+    is_default: boolean;
+}
+
 export interface AuthUser {
     id: string;
     name: string;
     email: string;
     role: UserRole;
     clinic_id: string;
+    organization_id?: string | null;
     is_super_admin: boolean;
+    is_org_admin?: boolean;
     is_clinic_admin: boolean;
+    branches?: BranchOption[];
     token: string;
 }
 

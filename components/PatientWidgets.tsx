@@ -1,5 +1,7 @@
-import React from 'react';
-import { Activity, AlertTriangle, Pill, FileText, Info, HeartPulse, Thermometer, Weight, Stethoscope, Calendar, Droplet, Heart, ChevronRight } from 'lucide-react';
+import React, { useState } from 'react';
+import { Activity, AlertTriangle, Pill, FileText, Info, HeartPulse, Thermometer, Weight, Stethoscope, Calendar, Droplet, Heart, ChevronRight, CheckCircle2 } from 'lucide-react';
+import toast from 'react-hot-toast';
+import { api } from '../services/api';
 
 export const DynamicTrendChart = ({ vitals }: { vitals: any[] }) => {
     if (!vitals || vitals.length === 0 || (vitals.length === 1 && vitals[0].vital_type === 'System')) {
@@ -180,23 +182,146 @@ export const ConditionsWidget = ({ conditions }: { conditions: any[] }) => {
     );
 };
 
-export const TreatmentsWidget = ({ treatments }: { treatments: any[] }) => {
+export const TreatmentsWidget = ({
+    treatments,
+    patientId,
+    canEdit = false,
+    onTreatmentUpdated
+}: {
+    treatments: any[];
+    patientId?: string;
+    canEdit?: boolean;
+    onTreatmentUpdated?: () => void;
+}) => {
+    const [updatingId, setUpdatingId] = useState<string | null>(null);
+
+    const realTreatments = (treatments || []).filter(
+        (t) => t && t.treatment_name !== 'No Active Treatments'
+    );
+
+    const executeComplete = async (treatment: any, cascadeChildren = false) => {
+        if (!patientId || !treatment?.id) return;
+        setUpdatingId(treatment.id);
+        try {
+            const res = await api.updatePatientTreatment(patientId, treatment.id, {
+                status: 'COMPLETED',
+                ...(cascadeChildren ? { cascade_children: true } : {}),
+            });
+
+            if (res?.requires_confirmation && res?.code === 'OPEN_CHILD_TREATMENTS') {
+                const openChildren: any[] = res.open_children || [];
+                toast.custom(
+                    (t) => (
+                        <div className="max-w-md w-full bg-white border border-amber-300 shadow-xl rounded-xl p-4 pointer-events-auto">
+                            <div className="flex items-start gap-3">
+                                <div className="p-2 rounded-lg bg-amber-50 text-amber-600 shrink-0">
+                                    <AlertTriangle size={18} />
+                                </div>
+                                <div className="flex-1 min-w-0">
+                                    <p className="text-xs font-bold text-slate-900">
+                                        Complete Parent &amp; Open Sub-Treatments?
+                                    </p>
+                                    <p className="text-[11px] text-slate-600 mt-1 leading-relaxed">
+                                        {res.message ||
+                                            `This treatment has ${openChildren.length} open sub-treatment(s). Confirm to mark them COMPLETED as well.`}
+                                    </p>
+                                    {openChildren.length > 0 && (
+                                        <ul className="mt-2 space-y-1 max-h-24 overflow-y-auto bg-amber-50/60 border border-amber-200/70 rounded-lg p-2">
+                                            {openChildren.map((child: any) => (
+                                                <li key={child.id} className="text-[11px] text-slate-700 flex items-center justify-between gap-2">
+                                                    <span className="truncate font-medium">• {child.treatment_name}</span>
+                                                    <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-white text-amber-700 border border-amber-200 shrink-0">
+                                                        {child.status}
+                                                    </span>
+                                                </li>
+                                            ))}
+                                        </ul>
+                                    )}
+                                    <div className="flex items-center justify-end gap-2 mt-3">
+                                        <button
+                                            type="button"
+                                            onClick={() => toast.dismiss(t.id)}
+                                            className="px-2.5 py-1.5 text-[11px] font-semibold text-slate-600 hover:bg-slate-100 rounded-lg border border-slate-200 transition-colors"
+                                        >
+                                            Cancel
+                                        </button>
+                                        <button
+                                            type="button"
+                                            onClick={() => {
+                                                toast.dismiss(t.id);
+                                                executeComplete(treatment, true);
+                                            }}
+                                            className="px-3 py-1.5 text-[11px] font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg transition-colors"
+                                        >
+                                            Confirm &amp; Complete All
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    ),
+                    { duration: 15000 }
+                );
+                return;
+            }
+
+            toast.success(
+                cascadeChildren
+                    ? `Completed "${treatment.treatment_name}" and open sub-treatments`
+                    : `Completed "${treatment.treatment_name}"`
+            );
+            onTreatmentUpdated?.();
+        } catch (err: any) {
+            toast.error(err?.message || 'Failed to update treatment status');
+        } finally {
+            setUpdatingId(null);
+        }
+    };
+
     return (
         <div className="bg-white p-3.5 rounded-lg border border-brand-border shadow-2xs flex flex-col">
             <h4 className="text-xs font-bold text-brand-textPrimary mb-2.5 flex items-center gap-1.5">
-                <Pill size={14} className="text-brand-primary" /> Ongoing Treatments & Meds
+                <Pill size={14} className="text-brand-primary" /> Ongoing Treatments &amp; Meds
             </h4>
-            
-            {!treatments || treatments.length === 0 ? (
+
+            {realTreatments.length === 0 ? (
                 <div className="p-3 bg-slate-50 border border-slate-200 rounded-md text-xs text-slate-500">
                     No active ongoing treatments
                 </div>
             ) : (
-                <div className="space-y-1.5 max-h-[160px] overflow-y-auto custom-scrollbar">
-                    {treatments.map((t, idx) => (
-                        <div key={idx} className="p-2 bg-slate-50 rounded-md border border-slate-200 text-xs">
-                            <p className="font-semibold text-slate-800">{t.name || t.treatment_name}</p>
-                            {t.dosage && <p className="text-[11px] text-slate-500 mt-0.5">{t.dosage}</p>}
+                <div className="space-y-1.5 max-h-[200px] overflow-y-auto custom-scrollbar">
+                    {realTreatments.map((t, idx) => (
+                        <div key={t.id || idx} className="p-2 bg-slate-50 rounded-md border border-slate-200 text-xs flex items-center justify-between gap-2">
+                            <div className="min-w-0">
+                                <div className="flex items-center gap-1.5 flex-wrap">
+                                    <p className="font-semibold text-slate-800 truncate">{t.name || t.treatment_name}</p>
+                                    {t.status && (
+                                        <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-sky-50 text-sky-700 border border-sky-200">
+                                            {t.status}
+                                        </span>
+                                    )}
+                                    {t.parent_treatment_id && (
+                                        <span className="text-[10px] font-medium px-1.5 py-0.5 rounded bg-slate-100 text-slate-500 border border-slate-200">
+                                            Sub-treatment
+                                        </span>
+                                    )}
+                                </div>
+                                {(t.dosage || t.description) && (
+                                    <p className="text-[11px] text-slate-500 mt-0.5 truncate">{t.dosage || t.description}</p>
+                                )}
+                            </div>
+                            {canEdit && patientId && t.id && (
+                                <button
+                                    type="button"
+                                    disabled={updatingId === t.id}
+                                    onClick={() => executeComplete(t, false)}
+                                    className="px-2 py-1 text-[11px] font-bold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-md flex items-center gap-1 shrink-0 disabled:opacity-50 transition-colors cursor-pointer"
+                                    title="Mark treatment as completed"
+                                >
+                                    <CheckCircle2 size={12} />
+                                    <span>{updatingId === t.id ? 'Saving...' : 'Complete'}</span>
+                                </button>
+                            )}
                         </div>
                     ))}
                 </div>

@@ -527,6 +527,18 @@ export const PatientProfile: React.FC<PatientProfileProps> = ({ patient: initial
                                 registrationDate: getVal('edit-registrationDate'),
             };
 
+            const storedUser = (() => {
+                try { return JSON.parse(localStorage.getItem('user') || 'null'); } catch { return null; }
+            })();
+            const patientClinicId = (patient as any).clinic_id;
+            if (patientClinicId && storedUser?.clinic_id && patientClinicId !== storedUser.clinic_id) {
+                const originBranch = (storedUser.branches || []).find((b: any) => b.clinic_id === patientClinicId);
+                const originLabel = originBranch ? `${originBranch.branch_code ? `[${originBranch.branch_code}] ` : ''}${originBranch.name}` : 'another branch';
+                if (!window.confirm(`This patient was registered at ${originLabel}. Confirm you want to update their record from your current branch?`)) {
+                    return;
+                }
+            }
+
             await api.updatePatient(patient.id, payload);
             toast.success('Patient details updated successfully!');
             setIsEditing(false);
@@ -608,6 +620,22 @@ export const PatientProfile: React.FC<PatientProfileProps> = ({ patient: initial
                         <div className="min-w-0 flex-1">
                             <div className="flex items-center gap-3 flex-wrap">
                                 <h2 className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight truncate">{patient.name}</h2>
+                                {(() => {
+                                    try {
+                                        const su = JSON.parse(localStorage.getItem('user') || 'null');
+                                        const pcid = (patient as any).clinic_id;
+                                        if (pcid && su?.clinic_id && pcid !== su.clinic_id) {
+                                            const b = (su.branches || []).find((x: any) => x.clinic_id === pcid);
+                                            const label = b ? `${b.branch_code ? `[${b.branch_code}] ` : ''}${b.name}` : 'Other Branch';
+                                            return (
+                                                <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-50 text-amber-700 border border-amber-200">
+                                                    Home Branch: {label}
+                                                </span>
+                                            );
+                                        }
+                                    } catch {}
+                                    return null;
+                                })()}
                             </div>
                             <div className="flex flex-wrap items-center gap-2.5 sm:gap-3.5 text-xs text-slate-500 mt-1">
                                 <span className="flex items-center font-medium text-slate-700"><Phone size={12} className="mr-1 text-slate-400 flex-shrink-0" /> {patient.mobile}</span>
@@ -777,12 +805,19 @@ export const PatientProfile: React.FC<PatientProfileProps> = ({ patient: initial
                                                             <Clock size={14} />
                                                             <span>{showVitalsHistory ? 'Hide History' : 'View History'}</span>
                                                         </button>
-                                                        <button
-                                                            onClick={() => setIsMetricsModalOpen(true)}
-                                                            className="px-3.5 py-1.5 bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold rounded-xl transition-all shadow-xs flex items-center gap-1.5"
-                                                        >
-                                                            <Plus size={14} /> <span>Record Vitals</span>
-                                                        </button>
+                                                        {(() => {
+                                                            const r = String(userRole || '').toLowerCase();
+                                                            const canRecordVitals = r === 'doctor' || r.includes('nurse') || r.includes('lab');
+                                                            if (!canRecordVitals) return null;
+                                                            return (
+                                                                <button
+                                                                    onClick={() => setIsMetricsModalOpen(true)}
+                                                                    className="px-3.5 py-1.5 bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold rounded-xl transition-all shadow-xs flex items-center gap-1.5"
+                                                                >
+                                                                    <Plus size={14} /> <span>Record Vitals</span>
+                                                                </button>
+                                                            );
+                                                        })()}
                                                     </div>
                                                 </div>
 
@@ -1291,7 +1326,15 @@ export const PatientProfile: React.FC<PatientProfileProps> = ({ patient: initial
                                                     </div>
 
                                                     {/* 4. Ongoing Treatments & Medications */}
-                                                    <TreatmentsWidget treatments={dashboardData?.ongoingTreatments} />
+                                                    <TreatmentsWidget
+                                                        treatments={dashboardData?.ongoingTreatments}
+                                                        patientId={patient.id}
+                                                        canEdit={(() => {
+                                                            const r = String(userRole || '').toLowerCase();
+                                                            return r === 'doctor' || r.includes('nurse') || r.includes('lab');
+                                                        })()}
+                                                        onTreatmentUpdated={fetchDashboardMetrics}
+                                                    />
 
                                                     {/* 5. Recent Consultation Notes Summary Teaser (Fills bottom space elegantly) */}
                                                     <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs p-5">
@@ -1302,12 +1345,19 @@ export const PatientProfile: React.FC<PatientProfileProps> = ({ patient: initial
                                                                 </div>
                                                                 <h3 className="font-bold text-slate-900 text-sm">Recent Clinical Consultation Notes</h3>
                                                             </div>
-                                                            <button
-                                                                onClick={() => setActiveTab('consultation')}
-                                                                className="text-xs font-bold text-sky-600 hover:text-sky-700 hover:bg-sky-50 px-2.5 py-1 rounded-lg transition-colors flex items-center gap-1 border border-sky-100"
-                                                            >
-                                                                <span>Open Consultation Notes</span> <ChevronRight size={13} />
-                                                            </button>
+                                                            {(() => {
+                                                                const r = String(userRole || '').toLowerCase();
+                                                                const canWriteNotes = r === 'doctor' || r.includes('nurse') || r.includes('lab');
+                                                                if (!canWriteNotes) return null;
+                                                                return (
+                                                                    <button
+                                                                        onClick={() => setActiveTab('consultation')}
+                                                                        className="text-xs font-bold text-sky-600 hover:text-sky-700 hover:bg-sky-50 px-2.5 py-1 rounded-lg transition-colors flex items-center gap-1 border border-sky-100"
+                                                                    >
+                                                                        <span>Open Consultation Notes</span> <ChevronRight size={13} />
+                                                                    </button>
+                                                                );
+                                                            })()}
                                                         </div>
                                                         {consultationNote ? (
                                                             <div className="p-4 bg-slate-50/70 rounded-xl border border-slate-200/60 text-xs text-slate-800 line-clamp-3 leading-relaxed font-normal">
@@ -1319,12 +1369,19 @@ export const PatientProfile: React.FC<PatientProfileProps> = ({ patient: initial
                                                                     <p className="text-xs font-semibold text-slate-700">No consultation note recorded for this visit session</p>
                                                                     <p className="text-[11px] text-slate-400 mt-0.5">Record clinical observations, diagnoses, or generate formal prescriptions</p>
                                                                 </div>
-                                                                <button
-                                                                    onClick={() => setActiveTab('consultation')}
-                                                                    className="px-3.5 py-2 bg-sky-50 hover:bg-sky-100 text-sky-700 text-xs font-bold rounded-xl transition-colors border border-sky-200 flex-shrink-0"
-                                                                >
-                                                                    + Write Consultation Note
-                                                                </button>
+                                                                {(() => {
+                                                                    const r = String(userRole || '').toLowerCase();
+                                                                    const canWriteNotes = r === 'doctor' || r.includes('nurse') || r.includes('lab');
+                                                                    if (!canWriteNotes) return null;
+                                                                    return (
+                                                                        <button
+                                                                            onClick={() => setActiveTab('consultation')}
+                                                                            className="px-3.5 py-2 bg-sky-50 hover:bg-sky-100 text-sky-700 text-xs font-bold rounded-xl transition-colors border border-sky-200 flex-shrink-0"
+                                                                        >
+                                                                            + Write Consultation Note
+                                                                        </button>
+                                                                    );
+                                                                })()}
                                                             </div>
                                                         )}
                                                     </div>

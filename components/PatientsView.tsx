@@ -44,6 +44,16 @@ export const PatientsView: React.FC<PatientsViewProps> = ({ onNavigateToLeads, u
 
     // Pagination & Summary State
     const [currentPage, setCurrentPage] = useState(1);
+    const [allBranches, setAllBranches] = useState(false);
+    const currentUserInfo = (() => {
+        try {
+            const raw = localStorage.getItem('user');
+            return raw ? JSON.parse(raw) : null;
+        } catch {
+            return null;
+        }
+    })();
+    const canViewAllBranches = !!currentUserInfo?.is_org_admin && (currentUserInfo?.branches?.length || 0) > 1;
     const [totalPages, setTotalPages] = useState(1);
     const [totalItems, setTotalItems] = useState(0);
     const [summaryMetrics, setSummaryMetrics] = useState<{
@@ -62,6 +72,7 @@ export const PatientsView: React.FC<PatientsViewProps> = ({ onNavigateToLeads, u
                 status: filterStatus !== 'All Patients' ? filterStatus : undefined,
                 gender: filterGender !== 'All Genders' ? filterGender : undefined,
                 month: filterMonth || undefined,
+                scope: (canViewAllBranches && allBranches) ? 'org' : undefined,
             });
 
             // Handle pagination metadata
@@ -129,7 +140,7 @@ export const PatientsView: React.FC<PatientsViewProps> = ({ onNavigateToLeads, u
             fetchPatients();
         }, 300); // Debounce search
         return () => clearTimeout(timeoutId);
-    }, [currentPage, searchTerm, filterStatus, filterGender, filterMonth]);
+    }, [currentPage, searchTerm, filterStatus, filterGender, filterMonth, allBranches]);
 
     // --- Export Patients to CSV ---
     const handleExportCSV = () => {
@@ -467,6 +478,21 @@ export const PatientsView: React.FC<PatientsViewProps> = ({ onNavigateToLeads, u
                             <option value="Archived">Archived</option>
                         </select>
 
+                        {canViewAllBranches && (
+                            <label className="inline-flex items-center gap-1.5 bg-white border border-brand-border rounded-md px-2.5 py-1.5 text-xs font-semibold text-slate-700 cursor-pointer h-8.5">
+                                <input
+                                    type="checkbox"
+                                    checked={allBranches}
+                                    onChange={(e) => {
+                                        setCurrentPage(1);
+                                        setAllBranches(e.target.checked);
+                                    }}
+                                    className="rounded border-slate-300 text-brand-primary focus:ring-brand-primary"
+                                />
+                                All Branches
+                            </label>
+                        )}
+
                         <select
                             value={filterGender}
                             onChange={(e) => {
@@ -624,7 +650,19 @@ export const PatientsView: React.FC<PatientsViewProps> = ({ onNavigateToLeads, u
                                                 {String(patient.name).charAt(0).toUpperCase()}
                                             </div>
                                             <div>
-                                                <p className="font-bold text-slate-900 text-xs group-hover:text-brand-primary transition-colors">{patient.name}</p>
+                                                <div className="flex items-center gap-1.5 flex-wrap">
+                                                    <p className="font-bold text-slate-900 text-xs group-hover:text-brand-primary transition-colors">{patient.name}</p>
+                                                    {canViewAllBranches && allBranches && (() => {
+                                                        const pcid = (patient as any).clinic_id;
+                                                        const b = (currentUserInfo?.branches || []).find((x: any) => x.clinic_id === pcid);
+                                                        if (!b) return null;
+                                                        return (
+                                                            <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200">
+                                                                {b.branch_code || b.name}
+                                                            </span>
+                                                        );
+                                                    })()}
+                                                </div>
                                                 <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-slate-500 mt-0.5">
                                                     <span>OPDesk Patient ID: <span className="font-mono text-slate-600">{patient.uhid}</span></span>
                                                     <span className="text-slate-300">|</span>

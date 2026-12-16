@@ -269,7 +269,9 @@ export const Dashboard: React.FC<DashboardProps> = ({ onLogout, userRole }) => {
         const res = await api.verifySession();
         if (res?.success && res?.user) {
           setCurrentUser(res.user);
-          localStorage.setItem('user', JSON.stringify(res.user));
+          const existingRaw = localStorage.getItem('user');
+          const existingUser = existingRaw ? JSON.parse(existingRaw) : {};
+          localStorage.setItem('user', JSON.stringify({ ...existingUser, ...res.user, token: existingUser?.token || res.user?.token }));
         }
       } catch (err) { }
     };
@@ -846,6 +848,54 @@ export const Dashboard: React.FC<DashboardProps> = ({ onLogout, userRole }) => {
           {/* Right Status / Toggles */}
           <div className="flex items-center space-x-2 sm:space-x-3 flex-shrink-0">
 
+            {/* Multi-Branch Switcher (visible only to Doctors / Org Admins with >1 branch) */}
+            {(() => {
+              try {
+                const rawUser = localStorage.getItem('user');
+                const parsedUser = rawUser ? JSON.parse(rawUser) : null;
+                const branches: Array<{ clinic_id: string; name: string; branch_code?: string | null }> = parsedUser?.branches || [];
+                if (branches.length <= 1) return null;
+                return (
+                  <select
+                    aria-label="Switch Branch"
+                    value={parsedUser?.clinic_id || ''}
+                    onChange={async (e) => {
+                      const targetId = e.target.value;
+                      if (!targetId || targetId === parsedUser?.clinic_id) return;
+                      try {
+                        const res = await api.switchBranch(targetId);
+                        const newToken = res?.token || res?.data?.token;
+                        if (newToken) {
+                          const updatedUser = {
+                            ...parsedUser,
+                            clinic_id: targetId,
+                            token: newToken,
+                            branches: res?.data?.branches || branches,
+                          };
+                          localStorage.setItem('user', JSON.stringify(updatedUser));
+                          if (localStorage.getItem('token')) {
+                            localStorage.setItem('token', newToken);
+                          }
+                          window.location.reload();
+                        }
+                      } catch (err) {
+                        console.error('Failed to switch branch', err);
+                      }
+                    }}
+                    className="bg-brand-bg border border-brand-border text-brand-textPrimary text-xs font-semibold rounded-lg px-2.5 py-1.5 outline-none focus:ring-2 focus:ring-brand-primary/30 max-w-[180px]"
+                  >
+                    {branches.map((b) => (
+                      <option key={b.clinic_id} value={b.clinic_id}>
+                        {b.branch_code ? `[${b.branch_code}] ` : ''}{b.name}
+                      </option>
+                    ))}
+                  </select>
+                );
+              } catch {
+                return null;
+              }
+            })()}
+
             {/* Walk-In and Queue Action Buttons */}
             <div className="flex items-center gap-1.5">
               <button
@@ -1149,9 +1199,8 @@ const NavItem: React.FC<{
     </div>
     <div className="flex items-center gap-1.5">
       {badge !== undefined && badge > 0 && (
-        <span className={`inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full text-[10px] font-bold leading-none ${
-          active ? 'bg-white text-brand-primary' : 'bg-red-500 text-white'
-        } animate-pulse`}>
+        <span className={`inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full text-[10px] font-bold leading-none ${active ? 'bg-white text-brand-primary' : 'bg-red-500 text-white'
+          } animate-pulse`}>
           {badge > 99 ? '99+' : badge}
         </span>
       )}
