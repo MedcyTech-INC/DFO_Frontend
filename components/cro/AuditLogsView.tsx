@@ -18,6 +18,16 @@ export const AuditLogsView: React.FC = () => {
   const [endDate, setEndDate] = useState('');
   const [page, setPage] = useState(0);
   const limit = 20;
+  const [showAllBranches, setShowAllBranches] = useState(false);
+
+  const canViewAllBranches = (() => {
+    try {
+      const u = JSON.parse(localStorage.getItem('user') || 'null');
+      return Boolean(u?.is_org_admin && (u?.branches?.length || 0) > 1);
+    } catch {
+      return false;
+    }
+  })();
 
   const fetchLogs = async () => {
     setLoading(true);
@@ -38,7 +48,8 @@ export const AuditLogsView: React.FC = () => {
         search: search.trim() || undefined,
         action: actionFilter || undefined,
         start_date: formattedStartDate,
-        end_date: formattedEndDate
+        end_date: formattedEndDate,
+        scope: showAllBranches ? 'org' : 'branch',
       });
 
       if (res && res.data) {
@@ -62,7 +73,7 @@ export const AuditLogsView: React.FC = () => {
 
   useEffect(() => {
     fetchLogs();
-  }, [page, actionFilter, startDate, endDate]);
+  }, [page, actionFilter, startDate, endDate, showAllBranches]);
 
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -125,6 +136,22 @@ export const AuditLogsView: React.FC = () => {
           </div>
 
           <div className="flex items-center gap-2">
+            {canViewAllBranches && (
+              <button
+                type="button"
+                onClick={() => {
+                  setPage(0);
+                  setShowAllBranches(prev => !prev);
+                }}
+                className={`px-3 py-2 rounded-xl border transition-all text-xs font-bold shadow-2xs cursor-pointer ${
+                  showAllBranches
+                    ? 'bg-brand-primary text-white border-brand-primary'
+                    : 'border-brand-border bg-brand-bg hover:bg-brand-surface text-brand-textPrimary'
+                }`}
+              >
+                {showAllBranches ? 'Viewing: All Branches' : 'All Branches'}
+              </button>
+            )}
             <button
               onClick={fetchLogs}
               disabled={loading}
@@ -263,7 +290,14 @@ export const AuditLogsView: React.FC = () => {
                       </td>
 
                       <td className="p-3.5 px-6">
-                        <div className="font-bold text-brand-textPrimary">{actorName}</div>
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span className="font-bold text-brand-textPrimary">{actorName}</span>
+                          {showAllBranches && log.branch_code && (
+                            <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-sky-50 text-sky-700 border border-sky-200">
+                              {log.branch_code}
+                            </span>
+                          )}
+                        </div>
                         {log.actor_email && log.actor_email !== actorName && (
                           <div className="text-[10px] text-brand-textSecondary">{log.actor_email}</div>
                         )}

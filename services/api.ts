@@ -153,7 +153,7 @@ export const api = {
             body: JSON.stringify(payload)
         });
     },
-    getFollowUps: async (params?: { patient_id?: string; date?: string; status?: string }) => {
+    getFollowUps: async (params?: { patient_id?: string; date?: string; status?: string; scope?: 'org' | 'branch' }) => {
         const query = params ? `?${new URLSearchParams(params as any).toString()}` : '';
         return fetchJson<any>(`${API_BASE_URL}/api/v1/clinics/follow-ups${query}`, {
             headers: getHeaders()
@@ -168,7 +168,7 @@ export const api = {
     },
 
     // Appointments
-    getAppointments: async (params?: { date?: string; doctor_id?: string; start_date?: string; end_date?: string; limit?: number; page?: number }) => {
+    getAppointments: async (params?: { date?: string; doctor_id?: string; start_date?: string; end_date?: string; limit?: number; page?: number; scope?: 'org' | 'branch' }) => {
         const query = params ? `?${new URLSearchParams(params as any).toString()}` : '';
         const res = await fetchJson<any>(`${API_BASE_URL}/api/v1/clinics/appointments${query}`, {
             headers: getHeaders()
@@ -406,7 +406,7 @@ export const api = {
     },
 
     // Leads
-    getLeads: async (params?: { phone?: string; status?: string; q?: string; page?: number; limit?: number }) => {
+    getLeads: async (params?: { phone?: string; status?: string; q?: string; page?: number; limit?: number; scope?: 'org' | 'branch' }) => {
         const query = params ? `?${new URLSearchParams(params as any).toString()}` : '';
         return fetchJson<any>(`${API_BASE_URL}/api/leads${query}`, {
             headers: getHeaders()
@@ -739,13 +739,14 @@ export const api = {
         });
     },
 
-    getAuditLogs: async (limit: number = 50) => {
-        return fetchJson<any>(`${API_BASE_URL}/api/v1/clinics/audit-logs?limit=${limit}`, {
+    getAuditLogs: async (limit: number = 50, scope?: 'org' | 'branch') => {
+        const scopeParam = scope ? `&scope=${scope}` : '';
+        return fetchJson<any>(`${API_BASE_URL}/api/v1/clinics/audit-logs?limit=${limit}${scopeParam}`, {
             headers: getHeaders()
         });
     },
 
-    getSystemAuditLogs: async (filters: { limit?: number; offset?: number; action?: string; target_table?: string; search?: string; start_date?: string; end_date?: string }) => {
+    getSystemAuditLogs: async (filters: { limit?: number; offset?: number; action?: string; target_table?: string; search?: string; start_date?: string; end_date?: string; scope?: 'org' | 'branch' }) => {
         const queryParams = new URLSearchParams();
         if (filters.limit) queryParams.append('limit', filters.limit.toString());
         if (filters.offset !== undefined) queryParams.append('offset', filters.offset.toString());
@@ -754,6 +755,7 @@ export const api = {
         if (filters.search) queryParams.append('search', filters.search);
         if (filters.start_date) queryParams.append('start_date', filters.start_date);
         if (filters.end_date) queryParams.append('end_date', filters.end_date);
+        if (filters.scope) queryParams.append('scope', filters.scope);
 
         return fetchJson<any>(`${API_BASE_URL}/api/v1/clinics/audit-logs?${queryParams.toString()}`, {
             headers: getHeaders()
@@ -949,10 +951,11 @@ export const api = {
     },
 
     // Dashboard
-    getDashboardSummary: async () => {
+    getDashboardSummary: async (scope?: 'org' | 'branch') => {
         // Adapt frontend to backend: calculate summary from today's appointments
         const today = new Date().toISOString().split('T')[0];
-        const res = await fetchJson<any>(`${API_BASE_URL}/api/v1/clinics/appointments?date=${today}`, { headers: getHeaders() });
+        const scopeParam = scope ? `&scope=${scope}` : '';
+        const res = await fetchJson<any>(`${API_BASE_URL}/api/v1/clinics/appointments?date=${today}${scopeParam}`, { headers: getHeaders() });
         const appts = res.data || res || [];
         const arrived = appts.filter((a: any) => a.status === 'Arrived' || a.status === 'Checked-In').length;
         return {
@@ -972,7 +975,8 @@ export const api = {
         };
     },
 
-    getCRODashboard: async () => {
+    getCRODashboard: async (scope?: 'org' | 'branch') => {
+        const scopeParam = scope ? `?scope=${scope}` : '';
         // Use any for kpis to allow flexible key mapping in DashboardHome
         return fetchJson<{
             success: boolean;
@@ -996,7 +1000,7 @@ export const api = {
                 };
                 interventionQueue?: any[];
             };
-        }>(`${API_BASE_URL}/api/dashboard/cro`, {
+        }>(`${API_BASE_URL}/api/dashboard/cro${scopeParam}`, {
             headers: getHeaders()
         });
     },

@@ -53,7 +53,11 @@ export const PatientsView: React.FC<PatientsViewProps> = ({ onNavigateToLeads, u
             return null;
         }
     })();
-    const canViewAllBranches = !!currentUserInfo?.is_org_admin && (currentUserInfo?.branches?.length || 0) > 1;
+    const canViewAllBranches = Boolean(
+        currentUserInfo?.organization_id ||
+        currentUserInfo?.is_org_admin ||
+        (currentUserInfo?.branches?.length || 0) > 1
+    );
     const [totalPages, setTotalPages] = useState(1);
     const [totalItems, setTotalItems] = useState(0);
     const [summaryMetrics, setSummaryMetrics] = useState<{
@@ -652,13 +656,20 @@ export const PatientsView: React.FC<PatientsViewProps> = ({ onNavigateToLeads, u
                                             <div>
                                                 <div className="flex items-center gap-1.5 flex-wrap">
                                                     <p className="font-bold text-slate-900 text-xs group-hover:text-brand-primary transition-colors">{patient.name}</p>
-                                                    {canViewAllBranches && allBranches && (() => {
+                                                    {(() => {
                                                         const pcid = (patient as any).clinic_id;
+                                                        const isOtherBranch = Boolean(pcid && currentUserInfo?.clinic_id && pcid !== currentUserInfo.clinic_id);
+                                                        if (!(canViewAllBranches && allBranches) && !isOtherBranch) return null;
                                                         const b = (currentUserInfo?.branches || []).find((x: any) => x.clinic_id === pcid);
-                                                        if (!b) return null;
+                                                        const label = (patient as any).branch_code || b?.branch_code || (patient as any).branch_name || b?.name;
+                                                        if (!label) return null;
                                                         return (
-                                                            <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200">
-                                                                {b.branch_code || b.name}
+                                                            <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded border ${
+                                                                isOtherBranch
+                                                                    ? 'bg-amber-50 text-amber-800 border-amber-200'
+                                                                    : 'bg-indigo-50 text-indigo-700 border-indigo-200'
+                                                            }`}>
+                                                                {label}
                                                             </span>
                                                         );
                                                     })()}

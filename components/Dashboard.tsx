@@ -798,7 +798,14 @@ export const Dashboard: React.FC<DashboardProps> = ({ onLogout, userRole }) => {
                       {searchResults.map(patient => (
                         <div key={patient.id || patient.patientId} className="p-3 hover:bg-brand-hover cursor-pointer border-b border-brand-border last:border-0 flex justify-between items-center group transition-colors">
                           <div>
-                            <p className="text-sm font-bold text-brand-textPrimary">{patient.name || patient.fullname || patient.patientName}</p>
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <p className="text-sm font-bold text-brand-textPrimary">{patient.name || patient.fullname || patient.patientName}</p>
+                              {(patient as any).branch_code && (
+                                <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200">
+                                  {(patient as any).branch_code}
+                                </span>
+                              )}
+                            </div>
                             <p className="text-xs text-brand-textSecondary mt-0.5">{patient.phone || patient.mobile} {patient.uhid ? `• ${patient.uhid}` : ''}</p>
                           </div>
                           <button

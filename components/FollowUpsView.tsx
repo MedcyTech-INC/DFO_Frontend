@@ -23,12 +23,22 @@ export const FollowUpsView: React.FC = () => {
     const [selectedStatus, setSelectedStatus] = useState<string>('all');
     const [viewDate, setViewDate] = useState<Date | null>(null); // null means All Dates
     const [miniCalendarDate, setMiniCalendarDate] = useState(new Date());
+    const [showAllBranches, setShowAllBranches] = useState(false);
+
+    const canViewAllBranches = (() => {
+        try {
+            const u = JSON.parse(localStorage.getItem('user') || 'null');
+            return Boolean(u?.is_org_admin && (u?.branches?.length || 0) > 1);
+        } catch {
+            return false;
+        }
+    })();
 
     const fetchData = async () => {
         setIsLoading(true);
         try {
             const [fRes, dRes, pRes] = await Promise.all([
-                api.getFollowUps(),
+                api.getFollowUps(showAllBranches ? { scope: 'org' } : undefined),
                 api.getDoctors(),
                 api.getPatients()
             ]);
@@ -55,7 +65,7 @@ export const FollowUpsView: React.FC = () => {
 
     useEffect(() => {
         fetchData();
-    }, []);
+    }, [showAllBranches]);
 
     const handleBookConfirm = async (formData: any) => {
         try {
@@ -169,12 +179,27 @@ export const FollowUpsView: React.FC = () => {
                     <h1 className="text-2xl font-bold text-brand-textPrimary">Follow-Ups Queue</h1>
                     <p className="text-sm text-brand-textSecondary mt-1">Manage and track patient return visits. Stay on top of every follow-up.</p>
                 </div>
-                <button 
-                    onClick={() => toast.success('Add Follow-Up feature coming soon!')}
-                    className="flex items-center gap-2 bg-white text-brand-primary border border-brand-primary/30 px-4 py-2 rounded-full text-sm font-bold shadow-sm hover:bg-brand-primary/5 transition-colors"
-                >
-                    <Plus size={16} /> Add Follow-Up
-                </button>
+                <div className="flex items-center gap-2.5">
+                    {canViewAllBranches && (
+                        <button
+                            type="button"
+                            onClick={() => setShowAllBranches(prev => !prev)}
+                            className={`px-3.5 py-2 rounded-full text-xs font-bold border transition-all cursor-pointer ${
+                                showAllBranches
+                                    ? 'bg-brand-primary text-white border-brand-primary shadow-sm'
+                                    : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
+                            }`}
+                        >
+                            {showAllBranches ? 'Viewing: All Branches' : 'All Branches'}
+                        </button>
+                    )}
+                    <button 
+                        onClick={() => toast.success('Add Follow-Up feature coming soon!')}
+                        className="flex items-center gap-2 bg-white text-brand-primary border border-brand-primary/30 px-4 py-2 rounded-full text-sm font-bold shadow-sm hover:bg-brand-primary/5 transition-colors"
+                    >
+                        <Plus size={16} /> Add Follow-Up
+                    </button>
+                </div>
             </div>
 
             <div className="flex flex-col lg:flex-row gap-4 lg:gap-6 flex-1 min-h-0">
@@ -367,7 +392,14 @@ export const FollowUpsView: React.FC = () => {
                                                 {new Date(f.follow_up_date).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })}
                                             </td>
                                             <td className="p-4">
-                                                <div className="text-sm font-bold text-brand-textPrimary">{f.patient?.fullname || 'Unknown'}</div>
+                                                <div className="flex items-center gap-1.5 flex-wrap">
+                                                    <span className="text-sm font-bold text-brand-textPrimary">{f.patient?.fullname || 'Unknown'}</span>
+                                                    {showAllBranches && f.branch_code && (
+                                                        <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-sky-50 text-sky-700 border border-sky-200">
+                                                            {f.branch_code}
+                                                        </span>
+                                                    )}
+                                                </div>
                                                 <div className="text-xs text-brand-textSecondary mt-0.5">{f.patient?.phone}</div>
                                             </td>
                                             <td className="p-4">

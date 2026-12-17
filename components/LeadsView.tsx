@@ -31,9 +31,35 @@ export const LeadsView: React.FC<LeadsViewProps> = ({ leads, onUpdateLead, onOpe
     const [filterStatus, setFilterStatus] = useState<string>(initialFilter);
     const [editFormData, setEditFormData] = useState<Partial<Lead>>({});
     const [isEditing, setIsEditing] = useState(false);
+    const [showAllBranches, setShowAllBranches] = useState(false);
+    const [orgLeads, setOrgLeads] = useState<Lead[] | null>(null);
+
+    const canViewAllBranches = (() => {
+        try {
+            const u = JSON.parse(localStorage.getItem('user') || 'null');
+            return Boolean(u?.is_org_admin && (u?.branches?.length || 0) > 1);
+        } catch {
+            return false;
+        }
+    })();
+
+    React.useEffect(() => {
+        if (!showAllBranches) {
+            setOrgLeads(null);
+            return;
+        }
+        api.getLeads({ scope: 'org', limit: 200 })
+            .then((res: any) => {
+                const items = res?.data?.items || res?.data || [];
+                setOrgLeads(Array.isArray(items) ? items : []);
+            })
+            .catch(() => toast.error('Failed to load org-wide leads'));
+    }, [showAllBranches]);
+
+    const activeLeads = showAllBranches && orgLeads ? orgLeads : leads;
 
     // Derived state ensures we always have the latest data from props
-    const selectedLead = leads.find(l => l.id === selectedLeadId) || null;
+    const selectedLead = activeLeads.find(l => l.id === selectedLeadId) || null;
 
     // Check for deep link to specific lead via navigation state
     const location = useLocation();
@@ -75,7 +101,7 @@ export const LeadsView: React.FC<LeadsViewProps> = ({ leads, onUpdateLead, onOpe
     const [currentPage, setCurrentPage] = useState(1);
     const itemsPerPage = 20;
 
-    const filteredLeads = leads.filter(lead =>
+    const filteredLeads = activeLeads.filter(lead =>
         (filterStatus === 'All' || lead.status === filterStatus) &&
         (lead.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
             lead.phone.includes(searchTerm))
@@ -274,6 +300,19 @@ export const LeadsView: React.FC<LeadsViewProps> = ({ leads, onUpdateLead, onOpe
                             <Upload size={14} className="sm:mr-1.5" /> <span className="hidden sm:inline">Import</span>
                         </Button>
 
+                        {canViewAllBranches && (
+                            <button
+                                type="button"
+                                onClick={() => setShowAllBranches(prev => !prev)}
+                                className={`px-2.5 py-1 rounded-md text-xs font-bold border transition-all cursor-pointer h-8.5 ${
+                                    showAllBranches
+                                        ? 'bg-brand-primary text-white border-brand-primary shadow-2xs'
+                                        : 'bg-white text-slate-700 border-brand-border hover:bg-slate-50'
+                                }`}
+                            >
+                                {showAllBranches ? 'All Branches: ON' : 'All Branches'}
+                            </button>
+                        )}
                         <select
                             value={filterStatus}
                             onChange={(e) => setFilterStatus(e.target.value)}
@@ -321,7 +360,14 @@ export const LeadsView: React.FC<LeadsViewProps> = ({ leads, onUpdateLead, onOpe
                                                 {lead.name.charAt(0)}
                                             </div>
                                             <div className="min-w-0">
-                                                <p className="font-bold text-slate-900 text-xs truncate max-w-[120px] sm:max-w-none">{lead.name}</p>
+                                                <div className="flex items-center gap-1.5 flex-wrap">
+                                                    <p className="font-bold text-slate-900 text-xs truncate max-w-[120px] sm:max-w-none">{lead.name}</p>
+                                                    {showAllBranches && (lead as any).branch_code && (
+                                                        <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-sky-50 text-sky-700 border border-sky-200">
+                                                            {(lead as any).branch_code}
+                                                        </span>
+                                                    )}
+                                                </div>
                                                 <p className="text-[11px] text-slate-500 truncate">{lead.phone}</p>
                                             </div>
                                         </div>

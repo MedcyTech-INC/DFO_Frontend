@@ -92,12 +92,22 @@ export const AppointmentsView: React.FC<AppointmentsViewProps> = ({ userRole }) 
     const [patients, setPatients] = useState<any[]>([]);
     const [doctors, setDoctors] = useState<Doctor[]>([]);
     const [rightPanelTab, setRightPanelTab] = useState<'details' | 'history' | 'notes'>('details');
+    const [showAllBranches, setShowAllBranches] = useState(false);
+
+    const canViewAllBranches = (() => {
+        try {
+            const u = JSON.parse(localStorage.getItem('user') || 'null');
+            return Boolean(u?.is_org_admin && (u?.branches?.length || 0) > 1);
+        } catch {
+            return false;
+        }
+    })();
 
     useEffect(() => {
         const fetchAppointments = async () => {
             try {
                 const results = await Promise.allSettled([
-                    api.getAppointments(),
+                    api.getAppointments(showAllBranches ? { scope: 'org' } : undefined),
                     api.getPatients(),
                     api.getLeads(),
                     api.getDoctors(),
@@ -207,6 +217,8 @@ export const AppointmentsView: React.FC<AppointmentsViewProps> = ({ userRole }) 
 
                         return {
                             id: item.id || item.appointmentId,
+                            branch_code: item.branch_code || null,
+                            branch_name: item.branch_name || null,
                             patientName: resolvedName || 'Unknown',
                             patientId: item.patient_id || item.patientId || null,
                             doctorName: resolvedDocName || 'Unknown',
@@ -239,7 +251,7 @@ export const AppointmentsView: React.FC<AppointmentsViewProps> = ({ userRole }) 
         }, 15000);
 
         return () => clearInterval(intervalId);
-    }, []);
+    }, [showAllBranches]);
 
 
     // Modal States
@@ -934,6 +946,23 @@ export const AppointmentsView: React.FC<AppointmentsViewProps> = ({ userRole }) 
                     </div>
                 </div>
 
+                {/* Org Admin Branch Scope Toggle */}
+                {canViewAllBranches && (
+                    <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-3">
+                        <button
+                            type="button"
+                            onClick={() => setShowAllBranches(prev => !prev)}
+                            className={`w-full px-3 py-2 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
+                                showAllBranches
+                                    ? 'bg-brand-primary text-white border-brand-primary shadow-sm'
+                                    : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                            }`}
+                        >
+                            {showAllBranches ? 'Viewing: All Branches' : 'Show All Branches'}
+                        </button>
+                    </div>
+                )}
+
                 {/* Doctors Filter */}
                 {getRoleTier(userRole) >= 2 && (
                     <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-4">
@@ -1152,7 +1181,14 @@ export const AppointmentsView: React.FC<AppointmentsViewProps> = ({ userRole }) 
                                                                             <TypeIcon size={16} className={ts.text} />
                                                                         </div>
                                                                         <div>
-                                                                            <p className={`text-xs font-bold uppercase tracking-wider ${ts.text} mb-0.5`}>{apt.type}</p>
+                                                                            <div className="flex items-center gap-1.5 flex-wrap mb-0.5">
+                                                                                <p className={`text-xs font-bold uppercase tracking-wider ${ts.text}`}>{apt.type}</p>
+                                                                                {showAllBranches && (apt as any).branch_code && (
+                                                                                    <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-white/80 text-sky-700 border border-sky-200">
+                                                                                        {(apt as any).branch_code}
+                                                                                    </span>
+                                                                                )}
+                                                                            </div>
                                                                             <p className="text-[11px] text-slate-500 font-medium">
                                                                                 {formatTime12(apt.time)} – {getEndTime(apt.time)}
                                                                             </p>
