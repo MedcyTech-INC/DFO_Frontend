@@ -8,6 +8,7 @@ import {
     Save,
     Sparkles,
     Trash2,
+    Upload,
     X,
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
@@ -37,11 +38,15 @@ function computeTotal(row: BillingRow): number {
 }
 
 export const BillingLedgerView: React.FC = () => {
+    const [isLedgerModalOpen, setIsLedgerModalOpen] = useState(false);
+    const [isNewSheetOnly, setIsNewSheetOnly] = useState(false);
     const [rows, setRows] = useState<BillingRow[]>([EMPTY_ROW()]);
     const [undoStack, setUndoStack] = useState<BillingRow[][]>([]);
     const [deletedIds, setDeletedIds] = useState<string[]>([]);
     const [selectedIds, setSelectedIds] = useState<string[]>([]);
     const [statusFilter, setStatusFilter] = useState<string>('all');
+    const [modeFilter, setModeFilter] = useState<string>('all');
+    const [categoryFilter, setCategoryFilter] = useState<string>('all');
     const [selectedPatientId, setSelectedPatientId] = useState<string>('all');
     const [patientSearch, setPatientSearch] = useState<string>('');
     const [showPatientDropdown, setShowPatientDropdown] = useState<boolean>(false);
@@ -61,17 +66,18 @@ export const BillingLedgerView: React.FC = () => {
     const [pendingMutations, setPendingMutations] = useState<BillingGridMutation[] | null>(null);
     const [isParsing, setIsParsing] = useState(false);
     const chatInputRef = useRef<HTMLInputElement>(null);
+    const importInputRef = useRef<HTMLInputElement>(null);
 
     const loadLedger = useCallback(async (status = statusFilter) => {
         try {
             const res = await billingApi.getLedger({ status });
             if (res.success && res.data.length > 0) {
                 setRows(res.data);
-            } else if (res.success) {
-                setRows([EMPTY_ROW()]);
+            } else {
+                setRows([]);
             }
         } catch {
-            // Keep local editable grid usable even if backend table is not yet seeded
+            setRows([]);
         }
     }, [statusFilter]);
 
@@ -296,9 +302,11 @@ export const BillingLedgerView: React.FC = () => {
         try {
             const res = await billingApi.batchUpsert(validRows, deletedIds);
             if (res.success) {
-                toast.success('Billing ledger synced');
+                toast.success('Billing ledger saved');
                 setDeletedIds([]);
                 if (res.data?.length) setRows(res.data);
+                setIsLedgerModalOpen(false);
+                loadLedger();
             } else {
                 toast.error(res.error || 'Failed to save ledger');
             }
@@ -307,6 +315,47 @@ export const BillingLedgerView: React.FC = () => {
         } finally {
             setIsSaving(false);
         }
+    };
+
+    const handleImportFile = (e: React.ChangeEvent<HTMLInputElement>) => {
+        const file = e.target.files?.[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = (evt) => {
+            try {
+                const wb = XLSX.read(evt.target?.result, { type: 'array' });
+                const ws = wb.Sheets[wb.SheetNames[0]];
+                const data = XLSX.utils.sheet_to_json<any>(ws);
+                if (!data.length) {
+                    toast.error('No rows found in file');
+                    return;
+                }
+                const imported: BillingRow[] = data.map((r: any) => {
+                    const row: BillingRow = {
+                        ...EMPTY_ROW(),
+                        patient_name: String(r.Patient || r.patient_name || r['Patient Name'] || '').trim(),
+                        service_name: String(r.Service || r.service_name || r['Service / Item'] || '').trim(),
+                        quantity: Number(r.Qty || r.quantity || 1),
+                        unit_price: Number(r['Unit Price'] || r.Price || r.unit_price || 0),
+                        discount_pct: Number(r['Discount %'] || r['Disc %'] || r.discount_pct || 0),
+                        tax_pct: Number(r['Tax %'] || r.tax_pct || 0),
+                        status: (String(r.Status || r.status || 'unpaid').toLowerCase() as any) || 'unpaid',
+                        payment_mode: (String(r.Mode || r.payment_mode || '').toLowerCase() as any) || '',
+                    };
+                    row.line_total = computeTotal(row);
+                    return row;
+                });
+                pushUndo(rows);
+                setRows((prev) => [...prev, ...imported]);
+                setIsNewSheetOnly(true);
+                setIsLedgerModalOpen(true);
+                toast.success(`Imported ${imported.length} row(s)`);
+            } catch {
+                toast.error('Failed to parse Excel/CSV file');
+            }
+        };
+        reader.readAsArrayBuffer(file);
+        e.target.value = '';
     };
 
     const handleExportXlsx = () => {
@@ -432,15 +481,18 @@ export const BillingLedgerView: React.FC = () => {
     };
 
     const visibleRows = useMemo(() => {
-        if (selectedPatientId === 'all') return rows;
-        const activePatient = opPatients.find((p) => p.id === selectedPatientId);
-        return rows.filter(
-            (r) =>
-                r.patient_id === selectedPatientId ||
-                (activePatient && r.patient_name.toLowerCase() === activePatient.name.toLowerCase()) ||
-                (!r.patient_name && !r.service_name)
-        );
-    }, [rows, selectedPatientId, opPatients]);
+        const activePatient = selectedPatientId !== 'all' ? opPatients.find((p) => p.id === selectedPatientId) : undefined;
+        return rows.filter((r) => {
+            if (!r.patient_name && !r.service_name) return true;
+            if (activePatient && r.patient_id !== selectedPatientId && r.patient_name.toLowerCase() !== activePatient.name.toLowerCase()) {
+                return false;
+            }
+            if (statusFilter !== 'all' && r.status !== statusFilter) return false;
+            if (modeFilter !== 'all' && (r.payment_mode || '') !== modeFilter) return false;
+            if (categoryFilter !== 'all' && (r.category || 'General').toLowerCase() !== categoryFilter.toLowerCase()) return false;
+            return true;
+        });
+    }, [rows, selectedPatientId, opPatients, statusFilter, modeFilter, categoryFilter]);
 
     const totals = useMemo(() => {
         return visibleRows.reduce(
@@ -456,107 +508,288 @@ export const BillingLedgerView: React.FC = () => {
     }, [visibleRows]);
 
     return (
-        <div className="flex flex-col h-full bg-slate-50 text-slate-900 p-4 gap-3">
-            {/* Top Toolbar */}
-            <div className="flex flex-wrap items-center justify-between gap-2 bg-white border border-slate-200 rounded-lg px-4 py-2.5 shadow-sm">
-                <div>
-                    <h1 className="text-base font-semibold text-slate-900">Billing Ledger (Sheet + Chat)</h1>
-                    <p className="text-xs text-slate-500">
-                        Edit cells directly, paste from Excel, or type a command below (Ctrl+K).
-                    </p>
+        <div className="flex flex-col h-full bg-white text-slate-900 p-5 gap-4">
+            {/* Top KPI Strip (Base Design) */}
+            <div className="flex flex-wrap items-center justify-between gap-4 pb-2">
+                <div className="flex flex-wrap items-center gap-8">
+                    <div className="flex items-center gap-3">
+                        <div className="w-10 h-10 rounded-full bg-slate-100 flex items-center justify-center text-slate-600 font-semibold text-sm">
+                            ₹
+                        </div>
+                        <div>
+                            <p className="text-xs text-slate-500">Revenue this month</p>
+                            <div className="flex items-baseline gap-2">
+                                <span className="text-2xl font-bold text-slate-900">₹{totals.grand.toLocaleString()}</span>
+                                <span className="text-xs font-semibold text-emerald-600">+{visibleRows.length} bills</span>
+                            </div>
+                        </div>
+                    </div>
+                    <div className="flex items-center gap-3">
+                        <div className="w-10 h-10 rounded-full bg-slate-100 flex items-center justify-center text-slate-600 font-semibold text-sm">
+                            %
+                        </div>
+                        <div>
+                            <p className="text-xs text-slate-500">Payments received</p>
+                            <div className="flex items-baseline gap-2">
+                                <span className="text-2xl font-bold text-slate-900">₹{totals.paid.toLocaleString()}</span>
+                                <span className="text-xs font-semibold text-amber-600">Due: ₹{totals.due.toLocaleString()}</span>
+                            </div>
+                        </div>
+                    </div>
                 </div>
+
                 <div className="flex items-center gap-2">
-                    <div className="relative">
-                        <input
-                            type="text"
-                            value={patientSearch}
-                            onFocus={() => setShowPatientDropdown(true)}
-                            onBlur={() => setTimeout(() => setShowPatientDropdown(false), 180)}
-                            onChange={(e) => {
-                                setPatientSearch(e.target.value);
-                                setShowPatientDropdown(true);
-                                if (!e.target.value) setSelectedPatientId('all');
+                    <input
+                        ref={importInputRef}
+                        type="file"
+                        accept=".xlsx,.xls,.csv"
+                        onChange={handleImportFile}
+                        className="hidden"
+                    />
+                    <button
+                        type="button"
+                        onClick={() => importInputRef.current?.click()}
+                        className="inline-flex items-center gap-1.5 text-xs font-medium px-3 py-2 rounded-full border border-slate-200 bg-white hover:bg-slate-50"
+                    >
+                        <Upload className="w-3.5 h-3.5" /> Import
+                    </button>
+                    <button
+                        type="button"
+                        onClick={handleExportXlsx}
+                        className="inline-flex items-center gap-1.5 text-xs font-medium px-3 py-2 rounded-full border border-slate-200 bg-white hover:bg-slate-50"
+                    >
+                        <Download className="w-3.5 h-3.5" /> Export
+                    </button>
+                    <button
+                        type="button"
+                        onClick={() => {
+                            setIsNewSheetOnly(true);
+                            setRows((prev) => [...prev.filter((r) => r.id || r.tempId?.startsWith('trial-')), EMPTY_ROW()]);
+                            setIsLedgerModalOpen(true);
+                        }}
+                        className="inline-flex items-center gap-1.5 text-xs font-semibold px-4 py-2 rounded-full bg-blue-600 text-white hover:bg-blue-700 shadow-xs"
+                    >
+                        <Plus className="w-3.5 h-3.5" /> Add New Log Sheet
+                    </button>
+                </div>
+            </div>
+
+            {/* Underline Tabs: Bill | Payment Received */}
+            <div className="flex items-center gap-6 border-b border-slate-200 text-xs font-semibold">
+                {[
+                    { label: 'Bill', value: 'all' },
+                    { label: 'Payment Received', value: 'paid' },
+                ].map((tab) => {
+                    const active = statusFilter === tab.value;
+                    return (
+                        <button
+                            key={tab.value}
+                            type="button"
+                            onClick={() => {
+                                setStatusFilter(tab.value);
+                                loadLedger(tab.value);
                             }}
-                            placeholder="Search patient / UHID..."
-                            className="text-xs border border-slate-300 rounded-md px-2.5 py-1.5 bg-white w-52 focus:outline-none focus:ring-1 focus:ring-blue-500"
-                        />
-                        {showPatientDropdown && (
-                            <div className="absolute left-0 top-full mt-1 w-64 max-h-60 overflow-auto bg-white border border-slate-200 rounded-md shadow-lg z-30 text-xs">
+                            className={`pb-2.5 border-b-2 transition-colors ${
+                                active
+                                    ? 'border-blue-600 text-slate-900'
+                                    : 'border-transparent text-slate-400 hover:text-slate-700'
+                            }`}
+                        >
+                            {tab.label}
+                        </button>
+                    );
+                })}
+            </div>
+
+            {/* Search & Filter Row */}
+            <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="relative">
+                    <input
+                        type="text"
+                        value={patientSearch}
+                        onFocus={() => setShowPatientDropdown(true)}
+                        onBlur={() => setTimeout(() => setShowPatientDropdown(false), 180)}
+                        onChange={(e) => {
+                            setPatientSearch(e.target.value);
+                            setShowPatientDropdown(true);
+                            if (!e.target.value) setSelectedPatientId('all');
+                        }}
+                        placeholder="Search patient name or invoice ID..."
+                        className="text-xs border border-slate-200 rounded-full px-4 py-2 bg-slate-50/70 w-72 focus:outline-none focus:bg-white focus:ring-1 focus:ring-blue-500"
+                    />
+                    {showPatientDropdown && (
+                        <div className="absolute left-0 top-full mt-1 w-64 max-h-60 overflow-auto bg-white border border-slate-200 rounded-xl shadow-lg z-30 text-xs">
+                            <button
+                                type="button"
+                                onMouseDown={() => {
+                                    setSelectedPatientId('all');
+                                    setPatientSearch('');
+                                    setShowPatientDropdown(false);
+                                }}
+                                className={`w-full text-left px-3 py-2 hover:bg-slate-100 font-medium ${selectedPatientId === 'all' ? 'bg-blue-50 text-blue-700' : ''}`}
+                            >
+                                All Patients (Unified)
+                            </button>
+                            {opPatients.map((p) => (
                                 <button
+                                    key={p.id}
                                     type="button"
                                     onMouseDown={() => {
-                                        setSelectedPatientId('all');
-                                        setPatientSearch('');
+                                        setSelectedPatientId(p.id);
+                                        setPatientSearch(p.uhid ? `${p.name} (${p.uhid})` : p.name);
                                         setShowPatientDropdown(false);
                                     }}
-                                    className={`w-full text-left px-3 py-2 hover:bg-slate-100 font-medium ${selectedPatientId === 'all' ? 'bg-blue-50 text-blue-700' : ''}`}
+                                    className={`w-full text-left px-3 py-1.5 hover:bg-slate-100 border-t border-slate-100 ${selectedPatientId === p.id ? 'bg-blue-50 text-blue-700' : ''}`}
                                 >
-                                    All Patients (Unified)
+                                    <div className="font-medium text-slate-900">{p.name}</div>
+                                    {p.uhid && <div className="text-[11px] text-slate-500">{p.uhid}</div>}
                                 </button>
-                                {opPatients.map((p) => (
-                                    <button
-                                        key={p.id}
-                                        type="button"
-                                        onMouseDown={() => {
-                                            setSelectedPatientId(p.id);
-                                            setPatientSearch(p.uhid ? `${p.name} (${p.uhid})` : p.name);
-                                            setShowPatientDropdown(false);
-                                        }}
-                                        className={`w-full text-left px-3 py-1.5 hover:bg-slate-100 border-t border-slate-100 ${selectedPatientId === p.id ? 'bg-blue-50 text-blue-700' : ''}`}
-                                    >
-                                        <div className="font-medium text-slate-900">{p.name}</div>
-                                        {p.uhid && <div className="text-[11px] text-slate-500">{p.uhid}</div>}
-                                    </button>
-                                ))}
-                            </div>
-                        )}
-                    </div>
+                            ))}
+                        </div>
+                    )}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                    <select
+                        value={categoryFilter}
+                        onChange={(e) => setCategoryFilter(e.target.value)}
+                        className="text-xs border border-slate-200 rounded-lg px-3 py-1.5 bg-white text-slate-600"
+                    >
+                        <option value="all">All Categories</option>
+                        <option value="IVF">IVF</option>
+                        <option value="Gynaecology">Gynaecology</option>
+                        <option value="Lab">Lab</option>
+                        <option value="Andrology">Andrology</option>
+                        <option value="Imaging">Imaging</option>
+                    </select>
+                    <select
+                        value={modeFilter}
+                        onChange={(e) => setModeFilter(e.target.value)}
+                        className="text-xs border border-slate-200 rounded-lg px-3 py-1.5 bg-white text-slate-600"
+                    >
+                        <option value="all">All Modes</option>
+                        <option value="upi">UPI</option>
+                        <option value="card">Card</option>
+                        <option value="cash">Cash</option>
+                        <option value="insurance">Insurance</option>
+                        <option value="bank_transfer">Bank Transfer</option>
+                    </select>
                     <select
                         value={statusFilter}
                         onChange={(e) => {
                             setStatusFilter(e.target.value);
                             loadLedger(e.target.value);
                         }}
-                        className="text-xs border border-slate-300 rounded-md px-2.5 py-1.5 bg-white"
+                        className="text-xs border border-slate-200 rounded-lg px-3 py-1.5 bg-white text-slate-600"
                     >
                         <option value="all">All Statuses</option>
                         <option value="unpaid">Unpaid</option>
                         <option value="partial">Partial</option>
                         <option value="paid">Paid</option>
                     </select>
-                    <button
-                        onClick={addRow}
-                        className="inline-flex items-center gap-1 text-xs font-medium px-2.5 py-1.5 rounded-md border border-slate-300 bg-white hover:bg-slate-50"
-                    >
-                        <Plus className="w-3.5 h-3.5" /> Row
-                    </button>
-                    <button
-                        onClick={() => {
-                            if (undoStack.length > 0) {
-                                setRows(undoStack[undoStack.length - 1]);
-                                setUndoStack((s) => s.slice(0, -1));
-                            }
-                        }}
-                        disabled={undoStack.length === 0}
-                        className="inline-flex items-center gap-1 text-xs font-medium px-2.5 py-1.5 rounded-md border border-slate-300 bg-white hover:bg-slate-50 disabled:opacity-40"
-                    >
-                        <RotateCcw className="w-3.5 h-3.5" /> Undo
-                    </button>
-                    <button
-                        onClick={handleExportXlsx}
-                        className="inline-flex items-center gap-1 text-xs font-medium px-2.5 py-1.5 rounded-md border border-slate-300 bg-white hover:bg-slate-50"
-                    >
-                        <Download className="w-3.5 h-3.5" /> Export
-                    </button>
-                    <button
-                        onClick={handleSaveAll}
-                        disabled={isSaving}
-                        className="inline-flex items-center gap-1 text-xs font-medium px-3 py-1.5 rounded-md bg-slate-900 text-white hover:bg-slate-800 disabled:opacity-50"
-                    >
-                        <Save className="w-3.5 h-3.5" /> {isSaving ? 'Saving...' : 'Save Ledger'}
-                    </button>
                 </div>
             </div>
+
+            {/* Clean Billing Log Table (Base Design) */}
+            <div className="flex-1 overflow-auto border-t border-slate-100">
+                <table className="w-full border-collapse text-xs">
+                    <thead className="bg-slate-50/70 sticky top-0 z-10 border-b border-slate-200 text-slate-400 uppercase text-[11px]">
+                        <tr>
+                            <th className="p-3 text-left font-medium">Bill ID</th>
+                            <th className="p-3 text-left font-medium">Patient Name</th>
+                            <th className="p-3 text-left font-medium">Service / Treatment</th>
+                            <th className="p-3 text-left font-medium">Status</th>
+                            <th className="p-3 text-right font-medium">Total Amount</th>
+                        </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                        {visibleRows.filter((r) => r.patient_name || r.service_name).length === 0 ? (
+                            <tr>
+                                <td colSpan={5} className="p-8 text-center text-slate-400">
+                                    No billing logs found. Click &quot;+ Add New Log Sheet&quot; to create one.
+                                </td>
+                            </tr>
+                        ) : (
+                            visibleRows
+                                .filter((r) => r.patient_name || r.service_name)
+                                .map((row, i) => (
+                                    <tr
+                                        key={row.id || row.tempId || i}
+                                        onClick={() => {
+                                            setIsNewSheetOnly(false);
+                                            setIsLedgerModalOpen(true);
+                                        }}
+                                        className="hover:bg-slate-50/80 cursor-pointer"
+                                    >
+                                        <td className="p-3 font-mono text-slate-600">
+                                            #{row.invoice_number || 'DRAFT'}
+                                            {row.status === 'unpaid' && (
+                                                <span className="ml-2 px-1.5 py-0.5 rounded bg-sky-50 text-sky-600 text-[10px] font-sans font-semibold">
+                                                    NEW
+                                                </span>
+                                            )}
+                                        </td>
+                                        <td className="p-3">
+                                            <div className="flex items-center gap-2.5">
+                                                <div className="w-7 h-7 rounded-full bg-slate-100 flex items-center justify-center text-[11px] font-bold text-slate-600 shrink-0">
+                                                    {(row.patient_name || 'P').charAt(0).toUpperCase()}
+                                                </div>
+                                                <span className="font-medium text-blue-600">{row.patient_name}</span>
+                                            </div>
+                                        </td>
+                                        <td className="p-3 text-slate-700">{row.service_name}</td>
+                                        <td className="p-3 capitalize text-slate-600">{row.status}</td>
+                                        <td className="p-3 text-right font-semibold text-slate-900">₹{computeTotal(row).toFixed(2)}</td>
+                                    </tr>
+                                ))
+                        )}
+                    </tbody>
+                </table>
+            </div>
+
+            {/* Inline Expandable Billing Ledger (expands on Add New Log Sheet, compresses on Save) */}
+            {isLedgerModalOpen && (
+                <div className="bg-slate-50 rounded-2xl border border-slate-200 shadow-sm w-full flex flex-col p-4 gap-3">
+                        {/* Modal Header */}
+                        <div className="flex flex-wrap items-center justify-between gap-2 bg-white border border-slate-200 rounded-lg px-4 py-2 shadow-sm">
+                            <h2 className="text-sm font-semibold text-slate-900">New Billing</h2>
+                            <div className="flex items-center gap-2">
+                            <div className="flex items-center gap-2">
+                                <button
+                                    onClick={addRow}
+                                    className="inline-flex items-center gap-1 text-xs font-medium px-2.5 py-1.5 rounded-md border border-slate-300 bg-white hover:bg-slate-50"
+                                >
+                                    <Plus className="w-3.5 h-3.5" /> Row
+                                </button>
+                                <button
+                                    onClick={() => {
+                                        if (undoStack.length > 0) {
+                                            setRows(undoStack[undoStack.length - 1]);
+                                            setUndoStack((s) => s.slice(0, -1));
+                                        }
+                                    }}
+                                    disabled={undoStack.length === 0}
+                                    className="inline-flex items-center gap-1 text-xs font-medium px-2.5 py-1.5 rounded-md border border-slate-300 bg-white hover:bg-slate-50 disabled:opacity-40"
+                                >
+                                    <RotateCcw className="w-3.5 h-3.5" /> Undo
+                                </button>
+                                <button
+                                    onClick={handleSaveAll}
+                                    disabled={isSaving}
+                                    className="inline-flex items-center gap-1 text-xs font-medium px-3 py-1.5 rounded-md bg-slate-900 text-white hover:bg-slate-800 disabled:opacity-50"
+                                >
+                                    <Save className="w-3.5 h-3.5" /> {isSaving ? 'Saving...' : 'Save Ledger'}
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => setIsLedgerModalOpen(false)}
+                                    className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100"
+                                >
+                                    <X className="w-4 h-4" />
+                                </button>
+                            </div>
+                        </div>
+                        </div>
 
             {/* Excel-Style Editable Grid */}
             <div className="flex-1 overflow-auto bg-white border border-slate-200 rounded-lg shadow-sm">
@@ -586,7 +819,10 @@ export const BillingLedgerView: React.FC = () => {
                         </tr>
                     </thead>
                     <tbody>
-                        {visibleRows.map((row) => {
+                        {(isNewSheetOnly
+                            ? visibleRows.filter((r) => !r.id && !r.tempId?.startsWith('trial-'))
+                            : visibleRows
+                        ).map((row) => {
                             const idx = rows.indexOf(row);
                             const rowKey = row.id || row.tempId || String(idx);
                             const isSelected = selectedIds.includes(rowKey);
@@ -710,6 +946,8 @@ export const BillingLedgerView: React.FC = () => {
                     <span>Balance Due: <strong className="text-amber-700">{totals.due.toFixed(2)}</strong></span>
                 </div>
             </div>
+                </div>
+            )}
 
             {/* Pop-out Billing Chat (Movable) */}
             <div

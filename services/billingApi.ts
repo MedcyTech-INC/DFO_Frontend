@@ -55,10 +55,14 @@ export const billingApi = {
     },
 
     async batchUpsert(rows: BillingRow[], deletedIds: string[] = []): Promise<{ success: boolean; data?: BillingRow[]; error?: string }> {
+        const sanitizedRows = rows.map(({ tempId, line_total, payment_mode, ...rest }) => ({
+            ...rest,
+            ...(payment_mode ? { payment_mode } : {}),
+        }));
         const res = await fetch(`${API_BASE}/api/v1/clinics/billing/batch-upsert`, {
             method: 'POST',
             headers: getHeaders(),
-            body: JSON.stringify({ rows, deleted_ids: deletedIds }),
+            body: JSON.stringify({ rows: sanitizedRows, deleted_ids: deletedIds }),
         });
         return res.json();
     },
