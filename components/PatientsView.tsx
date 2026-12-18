@@ -31,7 +31,7 @@ export const PatientsView: React.FC<PatientsViewProps> = ({ onNavigateToLeads, u
     const [isNewPatientMode, setIsNewPatientMode] = useState(false);
     const [leadForConversion, setLeadForConversion] = useState<any>(null);
     const [patients, setPatients] = useState<Patient[]>([]);
-    
+
     // Check if redirected from Leads with leadToConvert data
     useEffect(() => {
         if (location.state && location.state.leadToConvert) {
@@ -69,9 +69,9 @@ export const PatientsView: React.FC<PatientsViewProps> = ({ onNavigateToLeads, u
 
     const fetchPatients = async () => {
         try {
-            const response = await api.getPatients({ 
-                page: currentPage, 
-                limit: itemsPerPage, 
+            const response = await api.getPatients({
+                page: currentPage,
+                limit: itemsPerPage,
                 q: searchTerm,
                 status: filterStatus !== 'All Patients' ? filterStatus : undefined,
                 gender: filterGender !== 'All Genders' ? filterGender : undefined,
@@ -154,8 +154,8 @@ export const PatientsView: React.FC<PatientsViewProps> = ({ onNavigateToLeads, u
         }
 
         const headers = [
-            'UHID', 'Name', 'Gender', 'Mobile', 'Email', 'DOB', 'Age', 
-            'Marital Status', 'Blood Group', 'Aadhar', 'House', 'Street', 
+            'UHID', 'Name', 'Gender', 'Mobile', 'Email', 'DOB', 'Age',
+            'Marital Status', 'Blood Group', 'Aadhar', 'House', 'Street',
             'Area', 'City', 'District', 'State', 'Postal Code', 'Reg. Date', 'Status'
         ];
 
@@ -405,6 +405,7 @@ export const PatientsView: React.FC<PatientsViewProps> = ({ onNavigateToLeads, u
     };
 
     // Summary Metrics (clinic-wide totals from backend, with page fallback only before first load)
+    // Calculate Summary Metrics
     const currentMonth = new Date().toISOString().substring(0, 7);
     const totalPatients = summaryMetrics ? summaryMetrics.totalPatients : totalItems || patients.length;
     const activePatients = summaryMetrics
@@ -416,71 +417,95 @@ export const PatientsView: React.FC<PatientsViewProps> = ({ onNavigateToLeads, u
 
     return (
         <div className="flex flex-col h-full gap-4 lg:gap-6 relative">
-            
-            {/* Summary Metrics */}
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <Card className="p-3 sm:p-3.5 flex items-center justify-between shadow-2xs">
-                    <div>
-                        <p className="text-[11px] font-semibold text-slate-500 uppercase tracking-tight mb-0.5">Total Patients</p>
-                        <h3 className="text-xl font-black text-slate-900">{totalPatients.toLocaleString()}</h3>
+
+            {/* Summary Metrics (4-Card Base Design) */}
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+                <div className="bg-white border border-slate-200/80 rounded-2xl p-4 shadow-2xs flex flex-col justify-between gap-2">
+                    <div className="flex items-center justify-between">
+                        <span className="text-xs font-medium text-slate-500">Total patients</span>
+                        <div className="w-7 h-7 rounded-full bg-slate-100 flex items-center justify-center text-slate-600">
+                            <Users size={14} />
+                        </div>
                     </div>
-                    <div className="w-8 h-8 rounded-md bg-sky-50 flex items-center justify-center text-brand-primary border border-sky-100">
-                        <Users size={16} />
+                    <h3 className="text-2xl font-bold text-slate-900">{totalPatients.toLocaleString()}</h3>
+                </div>
+                <div className="bg-white border border-slate-200/80 rounded-2xl p-4 shadow-2xs flex flex-col justify-between gap-2">
+                    <div className="flex items-center justify-between">
+                        <span className="text-xs font-medium text-slate-500">Recently joined</span>
+                        <div className="w-7 h-7 rounded-full bg-slate-100 flex items-center justify-center text-slate-600">
+                            <Calendar size={14} />
+                        </div>
                     </div>
-                </Card>
-                <Card className="p-3 sm:p-3.5 flex items-center justify-between shadow-2xs">
-                    <div>
-                        <p className="text-[11px] font-semibold text-slate-500 uppercase tracking-tight mb-0.5">Active Cases</p>
-                        <h3 className="text-xl font-black text-slate-900">{activePatients.toLocaleString()}</h3>
+                    <div className="flex items-baseline justify-between">
+                        <h3 className="text-2xl font-bold text-slate-900">{newThisMonth.toLocaleString()}</h3>
+                        <span className="text-[11px] text-slate-400">this month</span>
                     </div>
-                    <div className="w-8 h-8 rounded-md bg-emerald-50 flex items-center justify-center text-emerald-600 border border-emerald-100">
-                        <Activity size={16} />
+                </div>
+                <div className="bg-white border border-slate-200/80 rounded-2xl p-4 shadow-2xs flex flex-col justify-between gap-2">
+                    <div className="flex items-center justify-between">
+                        <span className="text-xs font-medium text-slate-500">Active patients</span>
+                        <div className="w-7 h-7 rounded-full bg-emerald-50 flex items-center justify-center text-emerald-600">
+                            <Activity size={14} />
+                        </div>
                     </div>
-                </Card>
-                <Card className="p-3 sm:p-3.5 flex items-center justify-between shadow-2xs">
-                    <div>
-                        <p className="text-[11px] font-semibold text-slate-500 uppercase tracking-tight mb-0.5">New This Month</p>
-                        <h3 className="text-xl font-black text-slate-900">+{newThisMonth.toLocaleString()}</h3>
+                    <h3 className="text-2xl font-bold text-slate-900">{activePatients.toLocaleString()}</h3>
+                </div>
+                <div className="bg-white border border-slate-200/80 rounded-2xl p-4 shadow-2xs flex flex-col justify-between gap-2">
+                    <div className="flex items-center justify-between">
+                        <span className="text-xs font-medium text-slate-500">Needs review</span>
+                        <div className="w-7 h-7 rounded-full bg-amber-50 flex items-center justify-center text-amber-600">
+                            <FileText size={14} />
+                        </div>
                     </div>
-                    <div className="w-8 h-8 rounded-md bg-blue-50 flex items-center justify-center text-blue-600 border border-blue-100">
-                        <Calendar size={16} />
-                    </div>
-                </Card>
+                    <h3 className="text-2xl font-bold text-slate-900">{patients.filter(p => p.status !== 'Active').length}</h3>
+                </div>
             </div>
 
             {/* Content Area - Main List */}
-            <div className="flex-1 flex flex-col bg-white rounded-lg shadow-2xs border border-brand-border overflow-hidden min-w-0">
+            <div className="flex-1 flex flex-col bg-white rounded-2xl shadow-2xs border border-slate-200/80 overflow-hidden min-w-0">
                 {/* Top Action Bar */}
-                <div className="p-3 border-b border-brand-border bg-slate-50/60 flex flex-col xl:flex-row xl:items-center justify-between gap-2.5">
-                    
-                    {/* Horizontal Filters */}
+                <div className="p-3.5 border-b border-slate-100 bg-white flex flex-col xl:flex-row xl:items-center justify-between gap-3">
+
+                    {/* Pill Filters + Search */}
                     <div className="flex flex-wrap items-center gap-2 w-full xl:w-auto">
-                        <div className="flex items-center w-full sm:w-auto sm:min-w-[220px]">
+                        <div className="inline-flex items-center gap-1.5 mr-2">
+                            {[
+                                { label: 'ALL', value: 'All Patients' },
+                                { label: 'Active', value: 'Active' },
+                                { label: 'Inactive', value: 'In Active' },
+                            ].map((pill) => {
+                                const isActive = filterStatus === pill.value;
+                                return (
+                                    <button
+                                        key={pill.value}
+                                        type="button"
+                                        onClick={() => {
+                                            setCurrentPage(1);
+                                            setFilterStatus(pill.value);
+                                        }}
+                                        className={`px-4 py-1.5 rounded-full text-xs font-semibold transition-all ${
+                                            isActive
+                                                ? 'bg-slate-900 text-white shadow-xs'
+                                                : 'text-slate-600 hover:bg-slate-100'
+                                        }`}
+                                    >
+                                        {pill.label}
+                                    </button>
+                                );
+                            })}
+                        </div>
+
+                        <div className="flex items-center w-full sm:w-auto sm:min-w-[260px]">
                             <Input
-                                placeholder="Search by name, UHID, Original ID, mobile..."
+                                placeholder="Search by name, UHID or mobile..."
                                 value={searchTerm}
                                 onChange={(e) => {
                                     setCurrentPage(1);
                                     setSearchTerm(e.target.value);
                                 }}
-                                className="w-full text-xs"
+                                className="w-full text-xs rounded-full"
                             />
                         </div>
-
-                        <select
-                            value={filterStatus}
-                            onChange={(e) => {
-                                setCurrentPage(1);
-                                setFilterStatus(e.target.value);
-                            }}
-                            className="bg-white border border-brand-border rounded-md px-2.5 py-1.5 text-xs font-medium text-slate-700 outline-none focus:border-brand-primary transition-colors shadow-2xs cursor-pointer h-8.5"
-                        >
-                            <option value="All Patients">All Patients</option>
-                            <option value="Active">Active</option>
-                            <option value="In Active">In Active</option>
-                            <option value="Discharged">Discharged</option>
-                            <option value="Archived">Archived</option>
-                        </select>
 
                         {canViewAllBranches && (
                             <label className="inline-flex items-center gap-1.5 bg-white border border-brand-border rounded-md px-2.5 py-1.5 text-xs font-semibold text-slate-700 cursor-pointer h-8.5">
@@ -511,13 +536,13 @@ export const PatientsView: React.FC<PatientsViewProps> = ({ onNavigateToLeads, u
                             <option value="Other">Other</option>
                         </select>
 
-                        <input 
-                            type="month" 
-                            value={filterMonth} 
+                        <input
+                            type="month"
+                            value={filterMonth}
                             onChange={(e) => {
                                 setCurrentPage(1);
                                 setFilterMonth(e.target.value);
-                            }} 
+                            }}
                             className="bg-white border border-brand-border rounded-md px-2.5 py-1.5 text-xs font-medium text-slate-700 outline-none focus:border-brand-primary transition-colors shadow-2xs cursor-pointer h-8.5"
                             title="Filter by Registration Month"
                         />
@@ -677,7 +702,7 @@ export const PatientsView: React.FC<PatientsViewProps> = ({ onNavigateToLeads, u
                                                 <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-slate-500 mt-0.5">
                                                     <span>OPDesk Patient ID: <span className="font-mono text-slate-600">{patient.uhid}</span></span>
                                                     <span className="text-slate-300">|</span>
-                                                    <span>Original Patient ID: <span className="font-mono text-slate-600">{getOriginalPatientId(patient) || '—'}</span></span>
+
                                                 </div>
                                             </div>
                                         </div>
@@ -686,13 +711,12 @@ export const PatientsView: React.FC<PatientsViewProps> = ({ onNavigateToLeads, u
                                     <td className="px-3.5 py-2.5 text-xs text-slate-800 font-medium">{patient.gender}</td>
                                     <td className="px-3.5 py-2.5 text-xs text-slate-500">{patient.registrationDate}</td>
                                     <td className="px-3.5 py-2.5">
-                                         <span className={`text-[10px] font-bold px-2 py-0.5 rounded-md border ${
-                                             patient.status === 'Active' ? 'bg-emerald-50 text-emerald-700 border-emerald-200' :
-                                             patient.status === 'Discharged' ? 'bg-sky-50 text-sky-700 border-sky-200' :
-                                             'bg-slate-100 text-slate-600 border-slate-200'
-                                         }`}>
-                                             {patient.status}
-                                         </span>
+                                        <span className={`text-[10px] font-bold px-2 py-0.5 rounded-md border ${patient.status === 'Active' ? 'bg-emerald-50 text-emerald-700 border-emerald-200' :
+                                                patient.status === 'Discharged' ? 'bg-sky-50 text-sky-700 border-sky-200' :
+                                                    'bg-slate-100 text-slate-600 border-slate-200'
+                                            }`}>
+                                            {patient.status}
+                                        </span>
                                     </td>
                                     <td className="px-3.5 py-2.5 text-right">
                                         <div className="flex items-center justify-end space-x-1.5" onClick={(e) => e.stopPropagation()}>
@@ -720,8 +744,8 @@ export const PatientsView: React.FC<PatientsViewProps> = ({ onNavigateToLeads, u
                             )}
                         </tbody>
                     </table>
-                    
-                    <Pagination 
+
+                    <Pagination
                         currentPage={currentPage}
                         totalPages={totalPages}
                         onPageChange={setCurrentPage}

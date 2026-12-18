@@ -19,6 +19,8 @@ import toast from 'react-hot-toast';
 import AbhaIntegrationWidget from './AbhaIntegrationWidget';
 import { IvfCaseSheetSuite } from './specialties/ivf/IvfCaseSheetSuite';
 import { PatientFollowUps } from './PatientFollowUps';
+import { PatientClinicalSheet } from './PatientClinicalSheet';
+import { billingApi, BillingRow } from '../services/billingApi';
 import { getOriginalPatientId } from '../utils/patientIdUtils';
 
 
@@ -58,6 +60,8 @@ export const PatientProfile: React.FC<PatientProfileProps> = ({ patient: initial
     const [isSavingDoctor, setIsSavingDoctor] = useState(false);
     const [isStatusDropdownOpen, setIsStatusDropdownOpen] = useState(false);
     const [isResetPinModalOpen, setIsResetPinModalOpen] = useState(false);
+    const [isHistoryModalOpen, setIsHistoryModalOpen] = useState(false);
+    const [patientBills, setPatientBills] = useState<BillingRow[]>([]);
     
     // Vitals Modal & History State
     const [showVitalsHistory, setShowVitalsHistory] = useState(false);
@@ -607,13 +611,6 @@ export const PatientProfile: React.FC<PatientProfileProps> = ({ patient: initial
                 {/* Header */}
                 <div className="px-6 py-4 border-b border-brand-border flex justify-between items-center bg-white shadow-2xs gap-4">
                     <div className="flex items-center space-x-4 min-w-0 flex-1">
-                        <button
-                            onClick={onClose}
-                            className="flex items-center gap-2 px-3.5 py-2 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 text-xs font-bold transition-all shadow-2xs flex-shrink-0"
-                            title="Return to Patient List"
-                        >
-                            <ArrowLeft size={14} className="text-slate-600" /> <span>Back to Patients</span>
-                        </button>
                         <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-sky-500 to-blue-600 text-white flex items-center justify-center text-lg font-black shadow-sm flex-shrink-0">
                             {patient.name.charAt(0).toUpperCase()}
                         </div>
@@ -642,7 +639,7 @@ export const PatientProfile: React.FC<PatientProfileProps> = ({ patient: initial
                                 {patient.email && <span className="hidden md:flex items-center font-medium text-slate-700"><Mail size={12} className="mr-1 text-slate-400 flex-shrink-0" /> {patient.email}</span>}
                                 <span className="px-2 py-0.5 bg-slate-100 rounded-md text-[11px] font-mono font-bold text-slate-700 border border-slate-200">ID: {patient.id.slice(0, 8)}</span>
                                 <span className="px-2 py-0.5 bg-slate-100 rounded-md text-[11px] font-mono font-bold text-slate-700 border border-slate-200">OPDesk Patient ID: {patient.uhid || '—'}</span>
-                                <span className="px-2 py-0.5 bg-slate-100 rounded-md text-[11px] font-mono font-bold text-slate-700 border border-slate-200">Original Patient ID: {originalPatientId || '—'}</span>
+
                                 {patient.gender && <span className="px-2 py-0.5 bg-sky-50 text-sky-700 border border-sky-200 rounded-md font-bold text-xs">{patient.gender}</span>}
                                 {patient.age && <span className="px-2 py-0.5 bg-sky-50 text-sky-700 border border-sky-200 rounded-md font-bold text-xs">{patient.age} Yrs</span>}
                                 {patient.bloodGroup && <span className="px-2 py-0.5 bg-rose-50 text-rose-700 border border-rose-200 rounded-md text-xs font-bold">{patient.bloodGroup}</span>}
@@ -650,18 +647,6 @@ export const PatientProfile: React.FC<PatientProfileProps> = ({ patient: initial
                         </div>
                     </div>
                     <div className="flex items-center space-x-2 flex-shrink-0">
-                        <button
-                            onClick={() => setIsBookingModalOpen(true)}
-                            className="px-3.5 py-2 bg-white hover:bg-slate-50 text-slate-700 font-bold rounded-xl transition-all border border-slate-200 shadow-2xs text-xs flex items-center gap-1.5"
-                        >
-                            <Calendar size={14} className="text-sky-600" /> <span className="hidden sm:inline">Book Appointment</span>
-                        </button>
-                        <button
-                            onClick={() => setIsMetricsModalOpen(true)}
-                            className="px-3.5 py-2 bg-sky-50 hover:bg-sky-100 text-sky-700 font-bold rounded-xl transition-all border border-sky-200 shadow-2xs text-xs flex items-center gap-1.5"
-                        >
-                            <Activity size={14} className="text-sky-600" /> <span className="hidden sm:inline">Update Metrics</span>
-                        </button>
                         {onCompleteConsultation && !isConsultationComplete && (
                             <button
                                 onClick={handleComplete}
@@ -765,628 +750,160 @@ export const PatientProfile: React.FC<PatientProfileProps> = ({ patient: initial
                                     const tempDisplay = latestTemp ? `${latestTemp.vital_value || latestTemp.value} ${latestTemp.unit || '°F'}` : '99 °F';
                                     const weightDisplay = latestWeight ? `${latestWeight.vital_value || latestWeight.value} ${latestWeight.unit || 'kg'}` : '70 kg';
 
+                                    const nextAppt = patientAppointments[0];
+                                    const conditionsList = dashboardData?.medicalHistory || [];
+                                    const allergiesList = dashboardData?.allergies || [];
+                                    const medsList = dashboardData?.ongoingTreatments || [];
+
                                     return (
-                                        <div className="max-w-[1600px] mx-auto w-full space-y-6">
-                                            {/* 1. TOP TELEMETRY RIBBON: Physiological Vitals & Real-Time Telemetry */}
-                                            <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs p-5 transition-all">
-                                                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4 pb-3 border-b border-slate-100">
-                                                    <div className="flex items-center gap-2.5">
-                                                        <div className="w-8 h-8 rounded-xl bg-sky-50 flex items-center justify-center text-sky-600">
-                                                            <Activity size={18} />
+                                        <div className="max-w-[1600px] mx-auto w-full space-y-5">
+                                            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+                                                <div className="lg:col-span-9 bg-white border border-slate-200/80 rounded-2xl p-5 shadow-xs flex flex-col justify-between">
+                                                    <div className="flex items-start justify-between gap-3">
+                                                        <div>
+                                                            <p className="text-xs font-medium text-sky-600">
+                                                                {(patient as any).uhid || (patient as any).patient_uid || patient.id}
+                                                            </p>
+                                                            <h2 className="text-2xl font-bold text-slate-900 mt-0.5">{patient.name}</h2>
+                                                        </div>
+                                                        <span className="px-3 py-1 rounded-full text-xs font-semibold bg-amber-50 text-amber-800 border border-amber-200">
+                                                            {patient.status || 'Active'}
+                                                        </span>
+                                                    </div>
+
+                                                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 py-4 border-y border-slate-100 my-3">
+                                                        <div>
+                                                            <p className="text-[11px] text-slate-400">Gender</p>
+                                                            <p className="text-sm font-semibold text-slate-900 mt-0.5">{patient.gender || 'N/A'}</p>
                                                         </div>
                                                         <div>
-                                                            <div className="flex items-center gap-2">
-                                                                <h3 className="font-bold text-slate-900 text-sm tracking-tight">Physiological Vitals & Telemetry</h3>
-                                                                <span className={`inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-full border ${isConnected ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-slate-100 text-slate-600 border-slate-200'}`}>
-                                                                    <span className={`w-1.5 h-1.5 rounded-full ${isConnected ? 'bg-emerald-500 animate-pulse' : 'bg-slate-400'}`}></span>
-                                                                    {isConnected ? 'Live Telemetry' : 'Static Record'}
+                                                            <p className="text-[11px] text-slate-400">Age</p>
+                                                            <p className="text-sm font-semibold text-slate-900 mt-0.5">{patient.age ? `${patient.age}` : 'N/A'}</p>
+                                                        </div>
+                                                        <div>
+                                                            <p className="text-[11px] text-slate-400">Referral Doctor</p>
+                                                            <p className="text-sm font-semibold text-slate-900 mt-0.5 truncate">
+                                                                {(patient as any).referralDoctor || (patient as any).referral_doctor || 'Direct'}
+                                                            </p>
+                                                        </div>
+                                                        <div>
+                                                            <p className="text-[11px] text-slate-400">Last Visit</p>
+                                                            <p className="text-sm font-semibold text-slate-900 mt-0.5">
+                                                                {nextAppt?.date || (patient.registrationDate ? new Date(patient.registrationDate).toLocaleDateString() : 'N/A')}
+                                                            </p>
+                                                        </div>
+                                                    </div>
+
+                                                    <div
+                                                        onClick={() => {
+                                                            const next = !isHistoryModalOpen;
+                                                            setIsHistoryModalOpen(next);
+                                                            if (next) {
+                                                                billingApi.getLedger({ search: patient.name }).then((res) => {
+                                                                    if (res.success) setPatientBills(res.data || []);
+                                                                }).catch(() => {});
+                                                            }
+                                                        }}
+                                                        className="bg-slate-50 hover:bg-slate-100 rounded-xl px-3.5 py-2.5 text-xs text-slate-600 flex items-center justify-between cursor-pointer transition-colors"
+                                                    >
+                                                        <span className="truncate">
+                                                            {conditionsList[0]?.condition
+                                                                ? `Active note: ${conditionsList[0].condition}`
+                                                                : `Registered on ${patient.registrationDate ? new Date(patient.registrationDate).toLocaleDateString() : 'clinic record'}`}
+                                                        </span>
+                                                        <ChevronRight className={`w-4 h-4 text-slate-400 shrink-0 transition-transform ${isHistoryModalOpen ? 'rotate-90' : ''}`} />
+                                                    </div>
+
+                                                    
+                                                        <div className="mt-3 pt-3 border-t border-slate-100 space-y-4 text-xs">
+                                                            <div>
+                                                                <h4 className="font-semibold text-slate-800 mb-1.5">OP Visits &amp; Appointments ({patientAppointments.length})</h4>
+                                                                {patientAppointments.length === 0 ? (
+                                                                    <p className="text-slate-400">No OP visits recorded.</p>
+                                                                ) : (
+                                                                    <div className="border border-slate-200 rounded-xl divide-y divide-slate-100">
+                                                                        {patientAppointments.map((a: any, i: number) => (
+                                                                            <div key={a.id || i} className="px-3 py-2 flex items-center justify-between">
+                                                                                <div>
+                                                                                    <p className="font-medium text-slate-800">{a.type || a.reason || 'OP Consultation'}</p>
+                                                                                    <p className="text-slate-500">{a.date} {a.time || ''}</p>
+                                                                                </div>
+                                                                                <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 font-medium">
+                                                                                    {a.status || 'Scheduled'}
+                                                                                </span>
+                                                                            </div>
+                                                                        ))}
+                                                                    </div>
+                                                                )}
+                                                            </div>
+                                                            <div>
+                                                                <h4 className="font-semibold text-slate-800 mb-1.5">Billing History ({patientBills.length})</h4>
+                                                                {patientBills.length === 0 ? (
+                                                                    <p className="text-slate-400">No billing records found for this patient.</p>
+                                                                ) : (
+                                                                    <div className="border border-slate-200 rounded-xl overflow-hidden">
+                                                                        <table className="w-full text-left">
+                                                                            <thead className="bg-slate-50 border-b border-slate-200 text-slate-500">
+                                                                                <tr>
+                                                                                    <th className="p-2">Service</th>
+                                                                                    <th className="p-2 text-right">Total</th>
+                                                                                    <th className="p-2">Status</th>
+                                                                                    <th className="p-2">Mode</th>
+                                                                                </tr>
+                                                                            </thead>
+                                                                            <tbody className="divide-y divide-slate-100">
+                                                                                {patientBills.map((b, i) => (
+                                                                                    <tr key={b.id || i}>
+                                                                                        <td className="p-2 font-medium text-slate-800">{b.service_name}</td>
+                                                                                        <td className="p-2 text-right font-semibold">{Number(b.line_total || 0).toFixed(2)}</td>
+                                                                                        <td className="p-2 capitalize">{b.status}</td>
+                                                                                        <td className="p-2 uppercase">{b.payment_mode || '--'}</td>
+                                                                                    </tr>
+                                                                                ))}
+                                                                            </tbody>
+                                                                        </table>
+                                                                    </div>
+                                                                )}
+                                                            </div>
+                                                        </div>
+                                                </div>
+
+                                                <div className="lg:col-span-3 bg-white border border-slate-200/80 rounded-2xl p-5 shadow-xs flex flex-col justify-between">
+                                                    <div className="flex items-center gap-2 text-sm font-semibold text-slate-900">
+                                                        <Calendar className="w-4 h-4 text-slate-500" />
+                                                        <span>Upcoming Appointment</span>
+                                                    </div>
+                                                    {nextAppt ? (
+                                                        <div className="my-3 space-y-2">
+                                                            <div className="flex items-center justify-between text-xs">
+                                                                <span className="text-slate-500">{nextAppt.date}</span>
+                                                                <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 font-medium">
+                                                                    {nextAppt.status || 'Confirmed'}
                                                                 </span>
                                                             </div>
-                                                            <p className="text-xs text-slate-500">Continuous observation of physiological baseline parameters</p>
+                                                            <p className="text-lg font-bold text-slate-900">{nextAppt.time || 'Scheduled'}</p>
+                                                            <p className="text-xs text-slate-600">{nextAppt.type || nextAppt.reason || 'Consultation'}</p>
                                                         </div>
-                                                    </div>
-                                                    <div className="flex items-center gap-2 self-end sm:self-auto">
-                                                        <button
-                                                            onClick={fetchDashboardMetrics}
-                                                            disabled={isLoadingDashboard}
-                                                            className="p-2 text-slate-500 hover:text-sky-600 bg-slate-50 hover:bg-sky-50 rounded-xl transition-colors border border-slate-200/70"
-                                                            title="Refresh telemetry"
-                                                        >
-                                                            <RefreshCw size={15} className={isLoadingDashboard ? "animate-spin" : ""} />
-                                                        </button>
-                                                        <button
-                                                            onClick={() => setShowVitalsHistory(prev => !prev)}
-                                                            className={`px-3 py-1.5 text-xs font-bold rounded-xl transition-all border flex items-center gap-1.5 ${
-                                                                showVitalsHistory 
-                                                                    ? 'bg-sky-50 text-sky-700 border-sky-200' 
-                                                                    : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
-                                                            }`}
-                                                        >
-                                                            <Clock size={14} />
-                                                            <span>{showVitalsHistory ? 'Hide History' : 'View History'}</span>
-                                                        </button>
-                                                        {(() => {
-                                                            const r = String(userRole || '').toLowerCase();
-                                                            const canRecordVitals = r === 'doctor' || r.includes('nurse') || r.includes('lab');
-                                                            if (!canRecordVitals) return null;
-                                                            return (
-                                                                <button
-                                                                    onClick={() => setIsMetricsModalOpen(true)}
-                                                                    className="px-3.5 py-1.5 bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold rounded-xl transition-all shadow-xs flex items-center gap-1.5"
-                                                                >
-                                                                    <Plus size={14} /> <span>Record Vitals</span>
-                                                                </button>
-                                                            );
-                                                        })()}
-                                                    </div>
-                                                </div>
-
-                                                {/* 4 Telemetry Metric Cards */}
-                                                <div className="grid grid-cols-2 md:grid-cols-4 gap-3.5">
-                                                    {/* BP */}
-                                                    <div className="bg-gradient-to-br from-rose-50/30 to-white p-4 rounded-xl border border-rose-100/80 hover:border-rose-200 transition-all">
-                                                        <div className="flex items-center justify-between">
-                                                            <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Blood Pressure</span>
-                                                            <div className="w-6 h-6 rounded-lg bg-rose-100/70 flex items-center justify-center text-rose-600">
-                                                                <Heart size={13} />
-                                                            </div>
-                                                        </div>
-                                                        <div className="mt-2 flex items-baseline gap-1.5">
-                                                            <span className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight">{latestBp ? (latestBp.vital_value || latestBp.value)?.toString().replace(/mmHg/i, '').trim() : '--'}</span>
-                                                            <span className="text-xs font-medium text-slate-500">{latestBp?.unit || 'mmHg'}</span>
-                                                        </div>
-                                                        <div className="mt-2 flex items-center justify-between text-[11px]">
-                                                            <span className="text-slate-500 font-medium">Systolic / Diastolic</span>
-                                                            <span className={`px-1.5 py-0.5 rounded font-bold text-[10px] ${latestBp ? 'bg-emerald-50 text-emerald-700 border border-emerald-200/60' : 'bg-slate-100 text-slate-500'}`}>
-                                                                {latestBp ? 'Recorded' : 'Not Recorded'}
-                                                            </span>
-                                                        </div>
-                                                    </div>
-
-                                                    {/* Heart Rate */}
-                                                    <div className="bg-gradient-to-br from-emerald-50/30 to-white p-4 rounded-xl border border-emerald-100/80 hover:border-emerald-200 transition-all">
-                                                        <div className="flex items-center justify-between">
-                                                            <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Heart Rate</span>
-                                                            <div className="w-6 h-6 rounded-lg bg-emerald-100/70 flex items-center justify-center text-emerald-600">
-                                                                <Activity size={13} />
-                                                            </div>
-                                                        </div>
-                                                        <div className="mt-2 flex items-baseline gap-1.5">
-                                                            <span className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight">{latestHr ? (latestHr.vital_value || latestHr.value)?.toString().replace(/bpm/i, '').trim() : '--'}</span>
-                                                            <span className="text-xs font-medium text-slate-500">{latestHr?.unit || 'bpm'}</span>
-                                                        </div>
-                                                        <div className="mt-2 flex items-center justify-between text-[11px]">
-                                                            <span className="text-slate-500 font-medium">Resting Pulse</span>
-                                                            <span className={`px-1.5 py-0.5 rounded font-bold text-[10px] ${latestHr ? 'bg-emerald-50 text-emerald-700 border border-emerald-200/60' : 'bg-slate-100 text-slate-500'}`}>
-                                                                {latestHr ? 'Recorded' : 'Not Recorded'}
-                                                            </span>
-                                                        </div>
-                                                    </div>
-
-                                                    {/* Temperature */}
-                                                    <div className="bg-gradient-to-br from-amber-50/30 to-white p-4 rounded-xl border border-amber-100/80 hover:border-amber-200 transition-all">
-                                                        <div className="flex items-center justify-between">
-                                                            <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Temperature</span>
-                                                            <div className="w-6 h-6 rounded-lg bg-amber-100/70 flex items-center justify-center text-amber-600">
-                                                                <Thermometer size={13} />
-                                                            </div>
-                                                        </div>
-                                                        <div className="mt-2 flex items-baseline gap-1.5">
-                                                            <span className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight">{latestTemp ? (latestTemp.vital_value || latestTemp.value)?.toString().replace(/°F|°C|F|C/i, '').trim() : '--'}</span>
-                                                            <span className="text-xs font-medium text-slate-500">{latestTemp?.unit || '°F'}</span>
-                                                        </div>
-                                                        <div className="mt-2 flex items-center justify-between text-[11px]">
-                                                            <span className="text-slate-500 font-medium">Body Temperature</span>
-                                                            <span className={`px-1.5 py-0.5 rounded font-bold text-[10px] ${latestTemp ? 'bg-emerald-50 text-emerald-700 border border-emerald-200/60' : 'bg-slate-100 text-slate-500'}`}>
-                                                                {latestTemp ? 'Recorded' : 'Not Recorded'}
-                                                            </span>
-                                                        </div>
-                                                    </div>
-
-                                                    {/* Weight */}
-                                                    <div className="bg-gradient-to-br from-sky-50/30 to-white p-4 rounded-xl border border-sky-100/80 hover:border-sky-200 transition-all">
-                                                        <div className="flex items-center justify-between">
-                                                            <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Weight</span>
-                                                            <div className="w-6 h-6 rounded-lg bg-sky-100/70 flex items-center justify-center text-sky-600">
-                                                                <Scale size={13} />
-                                                            </div>
-                                                        </div>
-                                                        <div className="mt-2 flex items-baseline gap-1.5">
-                                                            <span className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight">{latestWeight ? (latestWeight.vital_value || latestWeight.value)?.toString().replace(/kg|lbs/i, '').trim() : '--'}</span>
-                                                            <span className="text-xs font-medium text-slate-500">{latestWeight?.unit || 'kg'}</span>
-                                                        </div>
-                                                        <div className="mt-2 flex items-center justify-between text-[11px]">
-                                                            <span className="text-slate-500 font-medium">Standard Scale</span>
-                                                            <span className={`px-1.5 py-0.5 rounded font-bold text-[10px] ${latestWeight ? 'bg-emerald-50 text-emerald-700 border border-emerald-200/60' : 'bg-slate-100 text-slate-500'}`}>
-                                                                {latestWeight ? 'Recorded' : 'Not Recorded'}
-                                                            </span>
-                                                        </div>
-                                                    </div>
-                                                </div>
-
-                                                {/* Expandable Vitals History Flowsheet */}
-                                                {showVitalsHistory && (
-                                                    <div className="mt-4 pt-4 border-t border-slate-100 animate-fade-in">
-                                                        <VitalsHistoryWidget vitals={dashboardData?.vitals} />
-                                                    </div>
-                                                )}
-                                            </div>
-
-                                            {/* 2. MAIN 2-COLUMN BALANCED WORKSPACE */}
-                                            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-                                                {/* LEFT COLUMN: Demographics & Context */}
-                                                <div className="lg:col-span-5 xl:col-span-4 space-y-6">
-                                                    {/* Demographics Card */}
-                                                    <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs p-6">
-                                                        <div className="flex justify-between items-center pb-4 mb-4 border-b border-slate-100">
-                                                            <div className="flex items-center gap-2">
-                                                                <div className="w-7 h-7 rounded-lg bg-sky-50 flex items-center justify-center text-sky-600">
-                                                                    <User size={16} />
-                                                                </div>
-                                                                <h3 className="font-bold text-slate-900 text-sm">Patient Demographics</h3>
-                                                            </div>
-                                                            {!isEditing ? (
-                                                                <button
-                                                                    onClick={() => setIsEditing(true)}
-                                                                    className="text-xs font-bold text-sky-600 hover:text-sky-700 hover:bg-sky-50 px-2.5 py-1 rounded-lg transition-colors border border-sky-100"
-                                                                >
-                                                                    Edit Details
-                                                                </button>
-                                                            ) : (
-                                                                <div className="flex items-center gap-2">
-                                                                    <button
-                                                                        onClick={() => setIsEditing(false)}
-                                                                        className="text-xs font-bold text-slate-600 hover:bg-slate-100 px-2.5 py-1 rounded-lg transition-colors border border-slate-200"
-                                                                    >
-                                                                        Cancel
-                                                                    </button>
-                                                                    <button
-                                                                        onClick={handleSaveDemographics}
-                                                                        className="text-xs font-bold text-white bg-sky-600 hover:bg-sky-700 px-3 py-1 rounded-lg transition-colors shadow-xs"
-                                                                    >
-                                                                        Save
-                                                                    </button>
-                                                                </div>
-                                                            )}
-                                                        </div>
-
-                                                        {isEditing ? (
-                                                            <div className="grid grid-cols-1 gap-y-4 animate-fade-in">
-                                                                <div>
-                                                                    <label className="text-[11px] font-bold text-slate-500 uppercase block mb-1">Full Name</label>
-                                                                    <input name="name" defaultValue={patient.name} id="edit-name" className="w-full text-sm font-semibold text-slate-900 border border-slate-300 rounded-lg px-3 py-2 outline-none focus:border-sky-500 focus:ring-1 focus:ring-sky-500" />
-                                                                </div>
-                                                                <div>
-                                                                    <label className="text-[11px] font-bold text-slate-500 uppercase block mb-1">Relation</label>
-                                                                    <input name="relation" defaultValue={patient.relation} id="edit-relation" className="w-full text-sm font-semibold text-slate-900 border border-slate-300 rounded-lg px-3 py-2 outline-none focus:border-sky-500 focus:ring-1 focus:ring-sky-500" />
-                                                                </div>
-                                                                <div>
-                                                                    <label className="text-[11px] font-bold text-slate-500 uppercase block mb-1">Date of Birth</label>
-                                                                    <input type="date" name="dob" defaultValue={patient.dob} id="edit-dob" className="w-full text-sm font-semibold text-slate-900 border border-slate-300 rounded-lg px-3 py-2 outline-none focus:border-sky-500 focus:ring-1 focus:ring-sky-500" />
-                                                                </div>
-                                                                <div>
-                                                                    <label className="text-[11px] font-bold text-slate-500 uppercase block mb-1">Gender</label>
-                                                                    <select name="gender" defaultValue={patient.gender} id="edit-gender" className="w-full text-sm font-semibold text-slate-900 border border-slate-300 rounded-lg px-3 py-2 outline-none focus:border-sky-500 focus:ring-1 focus:ring-sky-500">
-                                                                        <option value="Female">Female</option>
-                                                                        <option value="Male">Male</option>
-                                                                        <option value="Other">Other</option>
-                                                                    </select>
-                                                                </div>
-                                                                <div>
-                                                                    <label className="text-[11px] font-bold text-slate-500 uppercase block mb-1">Blood Group</label>
-                                                                    <input name="bloodGroup" defaultValue={patient.bloodGroup} id="edit-bloodGroup" className="w-full text-sm font-semibold text-slate-900 border border-slate-300 rounded-lg px-3 py-2 outline-none focus:border-sky-500 focus:ring-1 focus:ring-sky-500" />
-                                                                </div>
-                                                                <div>
-                                                                    <label className="text-[11px] font-bold text-slate-500 uppercase block mb-1">Address (House, Street, Area)</label>
-                                                                    <div className="grid grid-cols-3 gap-2">
-                                                                        <input name="house" defaultValue={patient.house} id="edit-house" placeholder="House/Apt" className="text-xs font-semibold text-slate-900 border border-slate-300 rounded-lg px-2.5 py-1.5 outline-none focus:border-sky-500" />
-                                                                        <input name="street" defaultValue={patient.street} id="edit-street" placeholder="Street" className="text-xs font-semibold text-slate-900 border border-slate-300 rounded-lg px-2.5 py-1.5 outline-none focus:border-sky-500" />
-                                                                        <input name="area" defaultValue={patient.area} id="edit-area" placeholder="Area" className="text-xs font-semibold text-slate-900 border border-slate-300 rounded-lg px-2.5 py-1.5 outline-none focus:border-sky-500" />
-                                                                    </div>
-                                                                    <div className="grid grid-cols-2 gap-2 mt-2">
-                                                                        <input name="city" defaultValue={patient.city} id="edit-city" placeholder="City" className="text-xs font-semibold text-slate-900 border border-slate-300 rounded-lg px-2.5 py-1.5 outline-none focus:border-sky-500" />
-                                                                        <input name="state" defaultValue={patient.state} id="edit-state" placeholder="State" className="text-xs font-semibold text-slate-900 border border-slate-300 rounded-lg px-2.5 py-1.5 outline-none focus:border-sky-500" />
-                                                                    </div>
-                                                                </div>
-                                                                <div>
-                                                                    <label className="text-[11px] font-bold text-slate-500 uppercase block mb-1">Mobile</label>
-                                                                    <input name="mobile" defaultValue={patient.mobile} id="edit-mobile" className="w-full text-sm font-semibold text-slate-900 border border-slate-300 rounded-lg px-3 py-2 outline-none focus:border-sky-500 focus:ring-1 focus:ring-sky-500" />
-                                                                </div>
-                                                                <div>
-                                                                    <label className="text-[11px] font-bold text-slate-500 uppercase block mb-1">Email</label>
-                                                                    <input name="email" defaultValue={patient.email} id="edit-email" className="w-full text-sm font-semibold text-slate-900 border border-slate-300 rounded-lg px-3 py-2 outline-none focus:border-sky-500 focus:ring-1 focus:ring-sky-500" />
-                                                                </div>
-                                                            </div>
-                                                        ) : (
-                                                            /* CLEAN TYPOGRAPHY KEY-VALUE PAIRS (NO GREY BOXES) */
-                                                            <div className="space-y-4">
-                                                                <div className="grid grid-cols-2 gap-4">
-                                                                    <div>
-                                                                        <dt className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Full Legal Name</dt>
-                                                                        <dd className="text-sm font-bold text-slate-900 mt-0.5">{patient.name || '-'}</dd>
-                                                                    </div>
-                                                                    <div>
-                                                                        <dt className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Relation</dt>
-                                                                        <dd className="text-sm font-semibold text-slate-700 mt-0.5">{patient.relation || 'N/A'}</dd>
-                                                                    </div>
-                                                                </div>
-
-                                                                <div className="grid grid-cols-2 gap-4">
-                                                                    <div>
-                                                                        <dt className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Date of Birth</dt>
-                                                                        <dd className="text-sm font-semibold text-slate-800 mt-0.5">
-                                                                            {patient.dob || 'Not Provided'} {patient.age ? `(${patient.age} Yrs)` : ''}
-                                                                        </dd>
-                                                                    </div>
-                                                                    <div>
-                                                                        <dt className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Gender</dt>
-                                                                        <dd className="mt-0.5">
-                                                                            <span className="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-bold bg-sky-50 text-sky-700 border border-sky-200/60">
-                                                                                {patient.gender || 'Female'}
-                                                                            </span>
-                                                                        </dd>
-                                                                    </div>
-                                                                </div>
-
-                                                                <div className="grid grid-cols-2 gap-4">
-                                                                    <div>
-                                                                        <dt className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Blood Group</dt>
-                                                                        <dd className="mt-0.5">
-                                                                            <span className="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-bold bg-rose-50 text-rose-700 border border-rose-200/60">
-                                                                                {patient.bloodGroup || 'N/A'}
-                                                                            </span>
-                                                                        </dd>
-                                                                    </div>
-                                                                    <div>
-                                                                        <dt className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Marital Status</dt>
-                                                                        <dd className="text-sm font-semibold text-slate-800 mt-0.5">{patient.maritalStatus || 'Married'}</dd>
-                                                                    </div>
-                                                                </div>
-
-                                                                <div>
-                                                                    <dt className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Address</dt>
-                                                                    <dd className="text-xs font-medium text-slate-700 mt-0.5 leading-relaxed">
-                                                                        {[
-                                                                            patient.house,
-                                                                            patient.street,
-                                                                            patient.area,
-                                                                            patient.city,
-                                                                            patient.state,
-                                                                            patient.postalCode
-                                                                        ].filter(Boolean).join(', ') || 'No address on file'}
-                                                                    </dd>
-                                                                </div>
-                                                            </div>
-                                                        )}
-
-                                                        <div className="mt-6 pt-5 border-t border-slate-100">
-                                                            <h4 className="text-xs font-bold text-slate-900 uppercase tracking-wider mb-3">Registration & Referral</h4>
-                                                            {isEditing ? (
-                                                                <div className="grid grid-cols-1 gap-3.5 animate-fade-in">
-                                                                    <div>
-                                                                        <label className="text-[11px] font-bold text-slate-500 uppercase block mb-1">UHID</label>
-                                                                        <input name="uhid" defaultValue={patient.uhid} id="edit-uhid" className="w-full text-xs font-semibold text-slate-900 border border-slate-300 rounded-lg px-2.5 py-1.5 outline-none focus:border-sky-500" />
-                                                                    </div>
-                                                                    <div>
-                                                                        <label className="text-[11px] font-bold text-slate-500 uppercase block mb-1">Original Patient ID</label>
-                                                                        <input readOnly value={originalPatientId || '—'} className="w-full text-xs font-mono font-semibold text-slate-600 bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5 outline-none cursor-not-allowed" />
-                                                                    </div>
-                                                                    <div>
-                                                                        <label className="text-[11px] font-bold text-slate-500 uppercase block mb-1">Aadhar ID</label>
-                                                                        <input name="aadhar" defaultValue={patient.aadhar} id="edit-aadhar" className="w-full text-xs font-semibold text-slate-900 border border-slate-300 rounded-lg px-2.5 py-1.5 outline-none focus:border-sky-500" />
-                                                                    </div>
-                                                                    <div>
-                                                                        <label className="text-[11px] font-bold text-slate-500 uppercase block mb-1">Marital Status</label>
-                                                                        <select name="maritalStatus" defaultValue={patient.maritalStatus} id="edit-maritalStatus" className="w-full text-xs font-semibold text-slate-900 border border-slate-300 rounded-lg px-2.5 py-1.5 outline-none focus:border-sky-500">
-                                                                            <option value="Single">Single</option>
-                                                                            <option value="Married">Married</option>
-                                                                            <option value="Divorced">Divorced</option>
-                                                                            <option value="Widowed">Widowed</option>
-                                                                        </select>
-                                                                    </div>
-                                                                    <div>
-                                                                        <label className="text-[11px] font-bold text-slate-500 uppercase block mb-1">Referral Doctor</label>
-                                                                        <input name="referralDoctor" defaultValue={patient.referralDoctor} id="edit-referralDoctor" className="w-full text-xs font-semibold text-slate-900 border border-slate-300 rounded-lg px-2.5 py-1.5 outline-none focus:border-sky-500" />
-                                                                    </div>
-                                                                    <div>
-                                                                        <label className="text-[11px] font-bold text-slate-500 uppercase block mb-1">Registration Date</label>
-                                                                        <input type="date" name="registrationDate" defaultValue={patient.registrationDate} id="edit-registrationDate" className="w-full text-xs font-semibold text-slate-900 border border-slate-300 rounded-lg px-2.5 py-1.5 outline-none focus:border-sky-500" />
-                                                                    </div>
-                                                                </div>
-                                                            ) : (
-                                                                <div className="grid grid-cols-2 gap-3.5 bg-slate-50/70 p-3.5 rounded-xl border border-slate-200/60">
-                                                                    <div>
-                                                                        <dt className="text-[10px] font-bold uppercase tracking-wider text-slate-400">OPDesk Patient ID (UHID)</dt>
-                                                                        <dd className="font-mono text-xs font-bold text-slate-900 mt-0.5">{patient.uhid || '—'}</dd>
-                                                                    </div>
-                                                                    <div>
-                                                                        <dt className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Original Patient ID</dt>
-                                                                        <dd className="font-mono text-xs font-bold text-slate-900 mt-0.5">{originalPatientId || '—'}</dd>
-                                                                    </div>
-                                                                    <div>
-                                                                        <dt className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Aadhar ID</dt>
-                                                                        <dd className="text-xs font-semibold text-slate-700 mt-0.5">{patient.aadhar || '-'}</dd>
-                                                                    </div>
-                                                                    <div>
-                                                                        <dt className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Referral Doctor</dt>
-                                                                        <dd className="text-xs font-semibold text-slate-700 mt-0.5">{patient.referralDoctor || '-'}</dd>
-                                                                    </div>
-                                                                    <div>
-                                                                        <dt className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Registration Date</dt>
-                                                                        <dd className="text-xs font-semibold text-slate-700 mt-0.5">{patient.registrationDate || '-'}</dd>
-                                                                    </div>
-                                                                </div>
-                                                            )}
-                                                        </div>
-                                                    </div>
-
-                                                    <AbhaIntegrationWidget patient={patient} onUpdate={fetchPatientDetails} />
-
-                                                    {/* Care Team / Primary Doctor */}
-                                                    <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs">
-                                                        <div className="flex items-center justify-between pb-3 mb-3 border-b border-slate-100">
-                                                            <div className="flex items-center gap-2">
-                                                                <div className="w-7 h-7 rounded-lg bg-indigo-50 flex items-center justify-center text-indigo-600">
-                                                                    <Stethoscope size={16} />
-                                                                </div>
-                                                                <h3 className="font-bold text-slate-900 text-sm">Assigned Primary Doctor</h3>
-                                                            </div>
-                                                            {!isAssigningDoctor && (
-                                                                <button
-                                                                    type="button"
-                                                                    onClick={() => {
-                                                                        const currentId = patient.assignedDoctorId || (patient as any).assigned_doctor_id || (doctors[0]?.id || doctors[0]?.user_id || '');
-                                                                        setSelectedDoctorId(currentId);
-                                                                        setIsAssigningDoctor(true);
-                                                                    }}
-                                                                    className="text-xs font-bold text-indigo-600 hover:text-indigo-700 hover:bg-indigo-50 px-2.5 py-1 rounded-lg transition-colors inline-flex items-center gap-1"
-                                                                >
-                                                                    <Plus size={13} />
-                                                                    {patient.assignedDoctorId || (patient as any).assigned_doctor_id ? 'Change' : 'Assign'}
-                                                                </button>
-                                                            )}
-                                                        </div>
-
-                                                        <div className="space-y-3">
-                                                            {isAssigningDoctor ? (
-                                                                <div className="p-3.5 bg-indigo-50/50 border border-indigo-200/80 rounded-xl space-y-3 animate-fade-in">
-                                                                    <div>
-                                                                        <label className="text-[10px] font-bold uppercase tracking-wider text-indigo-950 block mb-1.5">
-                                                                            Select Doctor for this Clinic
-                                                                        </label>
-                                                                        <select
-                                                                            value={selectedDoctorId}
-                                                                            onChange={e => setSelectedDoctorId(e.target.value)}
-                                                                            className="w-full text-xs font-semibold text-slate-900 border border-slate-300 rounded-lg px-3 py-2 bg-white outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
-                                                                        >
-                                                                            <option value="">-- Select a Doctor --</option>
-                                                                            {doctors.map((doc: any) => {
-                                                                                const docId = doc.id || doc.user_id;
-                                                                                const docTitle = (doc.name || [doc.first_name, doc.last_name].filter(Boolean).join(' ') || doc.email || 'Doctor').replace(/^Dr\.?\s*/i, '');
-                                                                                return (
-                                                                                    <option key={docId} value={docId}>
-                                                                                        Dr. {docTitle} {doc.specialization ? `• ${doc.specialization}` : ''}
-                                                                                    </option>
-                                                                                );
-                                                                            })}
-                                                                        </select>
-                                                                    </div>
-                                                                    <div className="flex items-center justify-end gap-2 pt-1">
-                                                                        <button
-                                                                            type="button"
-                                                                            onClick={() => setIsAssigningDoctor(false)}
-                                                                            disabled={isSavingDoctor}
-                                                                            className="px-3 py-1.5 text-xs font-semibold text-slate-600 hover:text-slate-800 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 transition-colors"
-                                                                        >
-                                                                            Cancel
-                                                                        </button>
-                                                                        <button
-                                                                            type="button"
-                                                                            onClick={() => handleAssignDoctor(selectedDoctorId)}
-                                                                            disabled={isSavingDoctor || !selectedDoctorId}
-                                                                            className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 rounded-lg shadow-xs transition-all"
-                                                                        >
-                                                                            {isSavingDoctor ? <Loader2 size={12} className="animate-spin" /> : <CheckCircle2 size={12} />}
-                                                                            {isSavingDoctor ? 'Saving...' : 'Save Assignment'}
-                                                                        </button>
-                                                                    </div>
-                                                                </div>
-                                                            ) : (() => {
-                                                                // 1. Match directly assigned doctor
-                                                                const assignedDocId = patient.assignedDoctorId || (patient as any).assigned_doctor_id;
-                                                                let assignedDoc = doctors.find(d => d.id === assignedDocId || d.user_id === assignedDocId);
-
-                                                                // 2. Check if patient has an appointment with a doctor
-                                                                const apptWithDoc = patientAppointments.find(a => a.doctorId || (a as any).doctor_id || (a as any).doctor_name_snapshot);
-                                                                if (!assignedDoc && apptWithDoc) {
-                                                                    const apptDocId = apptWithDoc.doctorId || (apptWithDoc as any).doctor_id;
-                                                                    const found = doctors.find(d => d.id === apptDocId || d.user_id === apptDocId);
-                                                                    if (found) assignedDoc = found;
-                                                                    else if ((apptWithDoc as any).doctor_name_snapshot && (apptWithDoc as any).doctor_name_snapshot.toLowerCase() !== 'unknown') {
-                                                                        assignedDoc = {
-                                                                            name: (apptWithDoc as any).doctor_name_snapshot,
-                                                                            specialization: 'Attending Consultant'
-                                                                        };
-                                                                    }
-                                                                }
-
-                                                                // 3. Fallback to assignedDoctorName
-                                                                const rawDocName = assignedDoc ? (assignedDoc.name || [assignedDoc.first_name, assignedDoc.last_name].filter(Boolean).join(' ') || assignedDoc.email) : ((patient as any).assignedDoctorName || (patient as any).assigned_doctor || null);
-                                                                const isUnknown = !rawDocName || rawDocName === '-' || rawDocName.toLowerCase().includes('unknown');
-                                                                const hasValidDoc = !isUnknown && rawDocName.trim().length > 0;
-                                                                const docName = hasValidDoc ? rawDocName.trim() : null;
-                                                                const docSpeciality = assignedDoc ? (assignedDoc.specialization || assignedDoc.role || 'Primary Consultant') : 'Primary Consultant';
-                                                                const docInitials = docName ? docName.split(' ').map((n: string) => n[0]).join('').substring(0, 2).toUpperCase() : 'CT';
-
-                                                                return docName ? (
-                                                                    <div className="flex items-center justify-between">
-                                                                        <div className="flex items-center space-x-3 min-w-0">
-                                                                            <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-indigo-500 to-blue-600 flex items-center justify-center text-white font-black text-xs shadow-xs flex-shrink-0">
-                                                                                {docInitials}
-                                                                            </div>
-                                                                            <div className="min-w-0 flex-1">
-                                                                                <p className="text-sm font-bold text-slate-900 truncate">Dr. {docName.replace(/^Dr\.?\s*/i, '')}</p>
-                                                                                <p className="text-xs text-slate-500 truncate">{Array.isArray(docSpeciality) ? docSpeciality.join(', ') : docSpeciality}</p>
-                                                                            </div>
-                                                                        </div>
-                                                                    </div>
-                                                                ) : (
-                                                                    <div className="p-4 bg-slate-50/80 rounded-xl border border-dashed border-slate-200 text-center space-y-2">
-                                                                        <p className="text-xs text-slate-500 font-medium">No primary doctor assigned yet</p>
-                                                                        <button
-                                                                            type="button"
-                                                                            onClick={() => {
-                                                                                setSelectedDoctorId(doctors[0]?.id || doctors[0]?.user_id || '');
-                                                                                setIsAssigningDoctor(true);
-                                                                            }}
-                                                                            className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-xs font-bold transition-all shadow-xs"
-                                                                        >
-                                                                            <Plus size={13} /> Select & Assign Doctor
-                                                                        </button>
-                                                                    </div>
-                                                                );
-                                                            })()}
-                                                        </div>
-                                                    </div>
-
-                                                    {/* Record Management / Admin Actions */}
-                                                    <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs">
-                                                        <h4 className="text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-3">
-                                                            Record Administration
-                                                        </h4>
-                                                        <div className="grid grid-cols-2 gap-3">
-                                                            <button
-                                                                onClick={() => setIsResetPinModalOpen(true)}
-                                                                className="py-2.5 px-3 bg-slate-50 border border-slate-200 text-slate-700 text-xs font-bold rounded-xl hover:bg-slate-100 transition-colors shadow-2xs"
-                                                            >
-                                                                Reset PIN
-                                                            </button>
-                                                            <button
-                                                                onClick={async () => {
-                                                                    if (confirm('Are you sure you want to archive this patient record?')) {
-                                                                        try {
-                                                                            await api.updatePatient(patient.id, { status: 'Archived' });
-                                                                            toast.success('Patient record archived successfully.');
-                                                                            if (onPatientUpdate) onPatientUpdate();
-                                                                            onClose();
-                                                                        } catch (error: any) {
-                                                                            console.error('Failed to archive patient:', error);
-                                                                            toast.error(error?.message || 'Failed to archive patient.');
-                                                                        }
-                                                                    }
-                                                                }}
-                                                                className="py-2.5 px-3 bg-rose-50 border border-rose-200 text-rose-600 text-xs font-bold rounded-xl hover:bg-rose-100 transition-colors shadow-2xs"
-                                                            >
-                                                                Archive Record
-                                                            </button>
-                                                        </div>
-                                                    </div>
-                                                </div>
-
-                                                {/* RIGHT COLUMN: IVF Case Sheet Spotlight + Trend Chart + Alerts/Conditions + Treatments + Clinical Notes */}
-                                                <div className="lg:col-span-7 xl:col-span-8 space-y-6">
-                                                    {/* 1. IVF Case Sheet Spotlight Card */}
-                                                    {isIvfClinic && (
-                                                        <div className="relative overflow-hidden bg-gradient-to-r from-sky-600 via-blue-600 to-indigo-700 rounded-2xl p-6 text-white shadow-md">
-                                                            <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-5">
-                                                                <div className="space-y-2">
-                                                                    <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/20 text-white text-xs font-bold backdrop-blur-xs">
-                                                                        <Sparkles size={13} className="text-amber-300" />
-                                                                        <span>Specialty Clinical Module</span>
-                                                                    </div>
-                                                                    <h3 className="text-xl font-black tracking-tight text-white">IVF Specialty Clinical Case Sheet</h3>
-                                                                    <p className="text-sky-100 text-xs sm:text-sm max-w-xl leading-relaxed">
-                                                                        Comprehensive 8-stage reproductive cycle documentation: stimulation charts, OPU/embryo tracking, cryopreservation records, and all-in-one printable dossier.
-                                                                    </p>
-                                                                    <div className="flex flex-wrap items-center gap-2 pt-1 text-[11px] font-semibold text-sky-200">
-                                                                        <span className="px-2 py-0.5 rounded-md bg-white/10 border border-white/20">Stimulation & Monitoring</span>
-                                                                        <span className="px-2 py-0.5 rounded-md bg-white/10 border border-white/20">OPU & Embryology</span>
-                                                                        <span className="px-2 py-0.5 rounded-md bg-white/10 border border-white/20">Embryo Transfer</span>
-                                                                        <span className="px-2 py-0.5 rounded-md bg-white/10 border border-white/20">Cryopreservation</span>
-                                                                    </div>
-                                                                </div>
-                                                                <button
-                                                                    onClick={() => setActiveTab('ivf')}
-                                                                    className="px-5 py-3 bg-white text-sky-700 hover:bg-sky-50 font-bold text-xs sm:text-sm rounded-xl transition-all shadow-md flex items-center gap-2 flex-shrink-0 group active:scale-95 cursor-pointer"
-                                                                >
-                                                                    <span>Launch IVF Case Sheet</span>
-                                                                    <ChevronRight size={16} className="group-hover:translate-x-1 transition-transform" />
-                                                                </button>
-                                                            </div>
-                                                        </div>
+                                                    ) : (
+                                                        <div className="my-4 text-xs text-slate-400">No upcoming appointment scheduled.</div>
                                                     )}
-
-                                                    {/* 2. Physiological Trend Chart */}
-                                                    <DynamicTrendChart vitals={dashboardData?.vitals || []} />
-
-                                                    {/* 3. Clinical Alerts & Active Conditions Grid */}
-                                                    <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-                                                        <ClinicalAlertsWidget alerts={dashboardData?.allergies} />
-                                                        <ConditionsWidget conditions={dashboardData?.medicalHistory} />
-                                                    </div>
-
-                                                    {/* 4. Ongoing Treatments & Medications */}
-                                                    <TreatmentsWidget
-                                                        treatments={dashboardData?.ongoingTreatments}
-                                                        patientId={patient.id}
-                                                        canEdit={(() => {
-                                                            const r = String(userRole || '').toLowerCase();
-                                                            return r === 'doctor' || r.includes('nurse') || r.includes('lab');
-                                                        })()}
-                                                        onTreatmentUpdated={fetchDashboardMetrics}
-                                                    />
-
-                                                    {/* 5. Recent Consultation Notes Summary Teaser (Fills bottom space elegantly) */}
-                                                    <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs p-5">
-                                                        <div className="flex justify-between items-center pb-3 mb-3 border-b border-slate-100">
-                                                            <div className="flex items-center gap-2">
-                                                                <div className="w-7 h-7 rounded-lg bg-emerald-50 flex items-center justify-center text-emerald-600">
-                                                                    <FileText size={16} />
-                                                                </div>
-                                                                <h3 className="font-bold text-slate-900 text-sm">Recent Clinical Consultation Notes</h3>
-                                                            </div>
-                                                            {(() => {
-                                                                const r = String(userRole || '').toLowerCase();
-                                                                const canWriteNotes = r === 'doctor' || r.includes('nurse') || r.includes('lab');
-                                                                if (!canWriteNotes) return null;
-                                                                return (
-                                                                    <button
-                                                                        onClick={() => setActiveTab('consultation')}
-                                                                        className="text-xs font-bold text-sky-600 hover:text-sky-700 hover:bg-sky-50 px-2.5 py-1 rounded-lg transition-colors flex items-center gap-1 border border-sky-100"
-                                                                    >
-                                                                        <span>Open Consultation Notes</span> <ChevronRight size={13} />
-                                                                    </button>
-                                                                );
-                                                            })()}
-                                                        </div>
-                                                        {consultationNote ? (
-                                                            <div className="p-4 bg-slate-50/70 rounded-xl border border-slate-200/60 text-xs text-slate-800 line-clamp-3 leading-relaxed font-normal">
-                                                                {consultationNote}
-                                                            </div>
-                                                        ) : (
-                                                            <div className="p-4 bg-slate-50/50 rounded-xl border border-dashed border-slate-200 flex flex-col sm:flex-row items-center justify-between gap-3 text-center sm:text-left">
-                                                                <div>
-                                                                    <p className="text-xs font-semibold text-slate-700">No consultation note recorded for this visit session</p>
-                                                                    <p className="text-[11px] text-slate-400 mt-0.5">Record clinical observations, diagnoses, or generate formal prescriptions</p>
-                                                                </div>
-                                                                {(() => {
-                                                                    const r = String(userRole || '').toLowerCase();
-                                                                    const canWriteNotes = r === 'doctor' || r.includes('nurse') || r.includes('lab');
-                                                                    if (!canWriteNotes) return null;
-                                                                    return (
-                                                                        <button
-                                                                            onClick={() => setActiveTab('consultation')}
-                                                                            className="px-3.5 py-2 bg-sky-50 hover:bg-sky-100 text-sky-700 text-xs font-bold rounded-xl transition-colors border border-sky-200 flex-shrink-0"
-                                                                        >
-                                                                            + Write Consultation Note
-                                                                        </button>
-                                                                    );
-                                                                })()}
-                                                            </div>
-                                                        )}
-                                                    </div>
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => setIsBookingModalOpen(true)}
+                                                        className="w-full py-2 rounded-full bg-slate-100 hover:bg-slate-200 text-xs font-semibold text-slate-800"
+                                                    >
+                                                        {nextAppt ? 'Reschedule' : 'Book Appointment'}
+                                                    </button>
                                                 </div>
                                             </div>
+
+
+                                            <PatientClinicalSheet
+                                                patient={patient}
+                                                dashboardData={dashboardData}
+                                                onSaved={onPatientUpdate}
+                                            />
+
                                         </div>
                                     );
                                 })()

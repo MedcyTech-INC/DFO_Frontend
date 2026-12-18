@@ -1,0 +1,818 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+    Check,
+    Download,
+    Terminal,
+    Plus,
+    RotateCcw,
+    Save,
+    Sparkles,
+    Trash2,
+    X,
+} from 'lucide-react';
+import * as XLSX from 'xlsx';
+import toast from 'react-hot-toast';
+import { billingApi, BillingGridMutation, BillingRow, CatalogItem } from '../services/billingApi';
+import { api } from '../services/api';
+
+const EMPTY_ROW = (): BillingRow => ({
+    tempId: `tmp-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    patient_name: '',
+    service_name: '',
+    category: 'General',
+    quantity: 1,
+    unit_price: 0,
+    discount_pct: 0,
+    tax_pct: 0,
+    status: 'unpaid',
+    payment_mode: '',
+});
+
+function computeTotal(row: BillingRow): number {
+    const qty = Number(row.quantity || 0);
+    const price = Number(row.unit_price || 0);
+    const disc = Number(row.discount_pct || 0);
+    const tax = Number(row.tax_pct || 0);
+    return Math.round(qty * price * (1 - disc / 100) * (1 + tax / 100) * 100) / 100;
+}
+
+export const BillingLedgerView: React.FC = () => {
+    const [rows, setRows] = useState<BillingRow[]>([EMPTY_ROW()]);
+    const [undoStack, setUndoStack] = useState<BillingRow[][]>([]);
+    const [deletedIds, setDeletedIds] = useState<string[]>([]);
+    const [selectedIds, setSelectedIds] = useState<string[]>([]);
+    const [statusFilter, setStatusFilter] = useState<string>('all');
+    const [selectedPatientId, setSelectedPatientId] = useState<string>('all');
+    const [patientSearch, setPatientSearch] = useState<string>('');
+    const [showPatientDropdown, setShowPatientDropdown] = useState<boolean>(false);
+    const [catalog, setCatalog] = useState<CatalogItem[]>([]);
+    const [opPatients, setOpPatients] = useState<{ id: string; name: string; uhid?: string }[]>([]);
+    const [isSaving, setIsSaving] = useState(false);
+
+    // Chat command pop-out state
+    const [isChatOpen, setIsChatOpen] = useState(false);
+    const [chatPos, setChatPos] = useState<{ x: number; y: number } | null>(null);
+    const dragRef = useRef<{ startX: number; startY: number; origX: number; origY: number; moved: boolean } | null>(null);
+    const widgetRef = useRef<HTMLDivElement>(null);
+    const [command, setCommand] = useState('');
+    const [chatMessages, setChatMessages] = useState<{ role: 'user' | 'bot'; text: string }[]>([
+        { role: 'bot', text: 'Hi! Tell me what to bill, e.g. "Bill Manju IVF Consultation paid via upi" or "show unpaid".' },
+    ]);
+    const [pendingMutations, setPendingMutations] = useState<BillingGridMutation[] | null>(null);
+    const [isParsing, setIsParsing] = useState(false);
+    const chatInputRef = useRef<HTMLInputElement>(null);
+
+    const loadLedger = useCallback(async (status = statusFilter) => {
+        try {
+            const res = await billingApi.getLedger({ status });
+            if (res.success && res.data.length > 0) {
+                setRows(res.data);
+            } else if (res.success) {
+                setRows([EMPTY_ROW()]);
+            }
+        } catch {
+            // Keep local editable grid usable even if backend table is not yet seeded
+        }
+    }, [statusFilter]);
+
+    useEffect(() => {
+        loadLedger();
+        billingApi.getCatalog().then((res) => {
+            if (res.success) setCatalog(res.data);
+        }).catch(() => {});
+    }, [loadLedger]);
+
+    useEffect(() => {
+        const timer = setTimeout(() => {
+            api.getPatients({ page: 1, limit: 500, q: patientSearch }).then((res: any) => {
+                const items = Array.isArray(res)
+                    ? res
+                    : Array.isArray(res?.data)
+                    ? res.data
+                    : res?.data?.items || res?.items || [];
+                setOpPatients(items.map((p: any) => ({
+                    id: p.id,
+                    name: p.full_name || p.name || 'Unknown',
+                    uhid: p.uhid || p.patient_uid || p.clinic_patient_id,
+                })));
+            }).catch(() => {});
+        }, 250);
+        return () => clearTimeout(timer);
+    }, [patientSearch]);
+
+    // Auto-load patient's undergone treatments into billing grid when a patient is selected
+    useEffect(() => {
+        if (selectedPatientId === 'all') return;
+        const activePatient = opPatients.find((p) => p.id === selectedPatientId);
+        if (!activePatient) return;
+
+        api.getPatientTreatments(selectedPatientId).then((res: any) => {
+            const treatments = Array.isArray(res)
+                ? res
+                : Array.isArray(res?.data)
+                ? res.data
+                : res?.data?.items || res?.items || [];
+            if (!treatments.length) return;
+
+            setRows((prev) => {
+                const existingServices = new Set(
+                    prev
+                        .filter((r) => r.patient_id === selectedPatientId || r.patient_name.toLowerCase() === activePatient.name.toLowerCase())
+                        .map((r) => r.service_name.toLowerCase())
+                );
+                const newRows: BillingRow[] = [];
+                for (const t of treatments) {
+                    const serviceName = t.treatment_name || t.procedure_name || t.name || t.title || 'Treatment';
+                    if (existingServices.has(serviceName.toLowerCase())) continue;
+                    const matchedCatalog = catalog.find((c) => c.name.toLowerCase() === serviceName.toLowerCase());
+                    const unitPrice = Number(t.cost ?? t.price ?? t.amount ?? matchedCatalog?.default_price ?? 0);
+                    const taxPct = Number(matchedCatalog?.tax_pct ?? 0);
+                    const row: BillingRow = {
+                        ...EMPTY_ROW(),
+                        patient_id: activePatient.id,
+                        patient_name: activePatient.name,
+                        service_name: serviceName,
+                        category: t.category || matchedCatalog?.category || 'Treatment',
+                        quantity: 1,
+                        unit_price: unitPrice,
+                        discount_pct: 0,
+                        tax_pct: taxPct,
+                        status: 'unpaid',
+                        notes: t.notes || t.status || '',
+                    };
+                    row.line_total = computeTotal(row);
+                    newRows.push(row);
+                }
+                if (newRows.length === 0) return prev;
+                toast.success(`Loaded ${newRows.length} treatment(s) for ${activePatient.name}`);
+                return [...prev.filter((r) => r.patient_name || r.service_name), ...newRows];
+            });
+        }).catch(() => {});
+    }, [selectedPatientId, opPatients, catalog]);
+
+    // Global shortcuts: Ctrl+K or / focuses chat bar; Ctrl+Z undoes grid edit
+    useEffect(() => {
+        const onKeyDown = (e: KeyboardEvent) => {
+            if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+                e.preventDefault();
+                setIsChatOpen(true);
+                setTimeout(() => chatInputRef.current?.focus(), 50);
+            } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && document.activeElement?.tagName !== 'INPUT') {
+                if (undoStack.length > 0) {
+                    e.preventDefault();
+                    const prev = undoStack[undoStack.length - 1];
+                    setUndoStack((s) => s.slice(0, -1));
+                    setRows(prev);
+                    toast.success('Undid last grid change');
+                }
+            }
+        };
+        window.addEventListener('keydown', onKeyDown);
+        return () => window.removeEventListener('keydown', onKeyDown);
+    }, [undoStack]);
+
+    const startDrag = (e: React.MouseEvent) => {
+        if (!widgetRef.current) return;
+        const rect = widgetRef.current.getBoundingClientRect();
+        dragRef.current = {
+            startX: e.clientX,
+            startY: e.clientY,
+            origX: rect.left,
+            origY: rect.top,
+            moved: false,
+        };
+        const onMouseMove = (ev: MouseEvent) => {
+            if (!dragRef.current) return;
+            const dx = ev.clientX - dragRef.current.startX;
+            const dy = ev.clientY - dragRef.current.startY;
+            if (Math.abs(dx) > 4 || Math.abs(dy) > 4) {
+                dragRef.current.moved = true;
+            }
+            setChatPos({
+                x: Math.max(8, Math.min(window.innerWidth - 120, dragRef.current.origX + dx)),
+                y: Math.max(8, Math.min(window.innerHeight - 60, dragRef.current.origY + dy)),
+            });
+        };
+        const onMouseUp = () => {
+            dragRef.current = null;
+            window.removeEventListener('mousemove', onMouseMove);
+            window.removeEventListener('mouseup', onMouseUp);
+        };
+        window.addEventListener('mousemove', onMouseMove);
+        window.addEventListener('mouseup', onMouseUp);
+    };
+
+    const pushUndo = (snapshot: BillingRow[]) => {
+        setUndoStack((prev) => [...prev.slice(-19), snapshot]);
+    };
+
+    const updateCell = (index: number, field: keyof BillingRow, value: any) => {
+        pushUndo(rows);
+        setRows((prev) => {
+            const next = [...prev];
+            const updated = { ...next[index], [field]: value };
+            if (field === 'patient_name') {
+                const matchedPatient = opPatients.find(
+                    (p) => p.name.toLowerCase() === String(value).toLowerCase() ||
+                           (p.uhid && String(value).includes(p.uhid))
+                );
+                if (matchedPatient) {
+                    updated.patient_id = matchedPatient.id;
+                    updated.patient_name = matchedPatient.name;
+                }
+            }
+            if (field === 'service_name') {
+                const match = catalog.find((c) => c.name.toLowerCase() === String(value).toLowerCase());
+                if (match) {
+                    updated.unit_price = match.default_price;
+                    updated.tax_pct = match.tax_pct;
+                    updated.category = match.category;
+                }
+            }
+            updated.line_total = computeTotal(updated);
+            next[index] = updated;
+            return next;
+        });
+    };
+
+    const addRow = () => {
+        pushUndo(rows);
+        const activePatient = selectedPatientId !== 'all'
+            ? opPatients.find((p) => p.id === selectedPatientId)
+            : undefined;
+        const newRow = EMPTY_ROW();
+        if (activePatient) {
+            newRow.patient_id = activePatient.id;
+            newRow.patient_name = activePatient.name;
+        }
+        setRows((prev) => [...prev, newRow]);
+    };
+
+    const deleteRow = (index: number) => {
+        pushUndo(rows);
+        const target = rows[index];
+        if (target?.id) {
+            setDeletedIds((prev) => [...prev, target.id!]);
+        }
+        setRows((prev) => {
+            const next = prev.filter((_, i) => i !== index);
+            return next.length > 0 ? next : [EMPTY_ROW()];
+        });
+    };
+
+    const handlePasteFromExcel = (e: React.ClipboardEvent<HTMLTableElement>) => {
+        const text = e.clipboardData.getData('text/plain');
+        if (!text || !text.includes('\t')) return;
+        e.preventDefault();
+        pushUndo(rows);
+        const pastedRows: BillingRow[] = text
+            .trim()
+            .split(/\r?\n/)
+            .map((line) => {
+                const [patient_name = '', service_name = '', qty = '1', price = '0', disc = '0', tax = '0'] = line.split('\t');
+                const row: BillingRow = {
+                    ...EMPTY_ROW(),
+                    patient_name: patient_name.trim(),
+                    service_name: service_name.trim(),
+                    quantity: Number(qty) || 1,
+                    unit_price: Number(price) || 0,
+                    discount_pct: Number(disc) || 0,
+                    tax_pct: Number(tax) || 0,
+                };
+                row.line_total = computeTotal(row);
+                return row;
+            });
+        setRows((prev) => [...prev.filter((r) => r.patient_name || r.service_name), ...pastedRows]);
+        toast.success(`Pasted ${pastedRows.length} row(s) from clipboard`);
+    };
+
+    const handleSaveAll = async () => {
+        const validRows = rows.filter((r) => r.patient_name.trim() && r.service_name.trim());
+        if (validRows.length === 0 && deletedIds.length === 0) {
+            toast.error('Add at least one row with Patient and Service');
+            return;
+        }
+        setIsSaving(true);
+        try {
+            const res = await billingApi.batchUpsert(validRows, deletedIds);
+            if (res.success) {
+                toast.success('Billing ledger synced');
+                setDeletedIds([]);
+                if (res.data?.length) setRows(res.data);
+            } else {
+                toast.error(res.error || 'Failed to save ledger');
+            }
+        } catch (err: any) {
+            toast.error(err?.message || 'Save failed');
+        } finally {
+            setIsSaving(false);
+        }
+    };
+
+    const handleExportXlsx = () => {
+        const exportData = rows.map((r) => ({
+            Invoice: r.invoice_number || 'DRAFT',
+            Patient: r.patient_name,
+            Service: r.service_name,
+            Qty: r.quantity,
+            'Unit Price': r.unit_price,
+            'Discount %': r.discount_pct,
+            'Tax %': r.tax_pct,
+            Total: computeTotal(r),
+            Status: r.status,
+            Mode: r.payment_mode || '',
+        }));
+        const ws = XLSX.utils.json_to_sheet(exportData);
+        const wb = XLSX.utils.book_new();
+        XLSX.utils.book_append_sheet(wb, ws, 'Billing Ledger');
+        XLSX.writeFile(wb, `billing-ledger-${new Date().toISOString().slice(0, 10)}.xlsx`);
+    };
+
+    const handleChatSubmit = async (e: React.FormEvent) => {
+        e.preventDefault();
+        const userText = command.trim();
+        if (!userText) return;
+        setChatMessages((prev) => [...prev, { role: 'user', text: userText }]);
+        setCommand('');
+        setIsParsing(true);
+        try {
+            const res = await billingApi.parseChatCommand(userText, selectedIds);
+            if (res.success && res.mutations.length > 0) {
+                let nextRows = [...rows.filter((r) => r.patient_name || r.service_name)];
+                let hasRowChange = false;
+
+                for (const mut of res.mutations) {
+                    if (mut.action === 'filter' && mut.filter?.status) {
+                        setStatusFilter(mut.filter.status);
+                        loadLedger(mut.filter.status);
+                    } else if (mut.action === 'add_row' && mut.row) {
+                        const newRow: BillingRow = {
+                            ...EMPTY_ROW(),
+                            ...mut.row,
+                            quantity: mut.row.quantity ?? 1,
+                            unit_price: mut.row.unit_price ?? 0,
+                            discount_pct: mut.row.discount_pct ?? 0,
+                            tax_pct: mut.row.tax_pct ?? 0,
+                            status: mut.row.status || 'unpaid',
+                        };
+                        newRow.line_total = computeTotal(newRow);
+                        nextRows.push(newRow);
+                        hasRowChange = true;
+                    } else if (mut.action === 'mark_paid' && mut.target_id) {
+                        nextRows = nextRows.map((r) =>
+                            (r.id || r.tempId) === mut.target_id
+                                ? { ...r, status: 'paid', payment_mode: mut.row?.payment_mode || r.payment_mode }
+                                : r
+                        );
+                        hasRowChange = true;
+                    }
+                }
+
+                if (hasRowChange) {
+                    const saveRes = await billingApi.batchUpsert(nextRows, deletedIds);
+                    if (saveRes.success && saveRes.data?.length) {
+                        setRows(saveRes.data);
+                        setDeletedIds([]);
+                    } else {
+                        setRows(nextRows);
+                    }
+                }
+
+                const summary = res.mutations.map((m) => m.summary).join(' | ');
+                setChatMessages((prev) => [
+                    ...prev,
+                    { role: 'bot', text: hasRowChange ? `Added & saved: ${summary}` : summary },
+                ]);
+                toast.success(hasRowChange ? 'Added & saved to ledger' : 'Filter applied');
+            } else {
+                setChatMessages((prev) => [...prev, { role: 'bot', text: 'Sorry, I could not understand that billing command.' }]);
+            }
+        } catch {
+            setChatMessages((prev) => [...prev, { role: 'bot', text: 'Chat parser unavailable right now.' }]);
+        } finally {
+            setIsParsing(false);
+        }
+    };
+
+    const applyPendingMutations = () => {
+        if (!pendingMutations) return;
+        pushUndo(rows);
+        let nextRows = [...rows.filter((r) => r.patient_name || r.service_name)];
+
+        for (const mut of pendingMutations) {
+            if (mut.action === 'filter' && mut.filter?.status) {
+                setStatusFilter(mut.filter.status);
+                loadLedger(mut.filter.status);
+            } else if (mut.action === 'add_row' && mut.row) {
+                const newRow: BillingRow = {
+                    ...EMPTY_ROW(),
+                    ...mut.row,
+                    quantity: mut.row.quantity ?? 1,
+                    unit_price: mut.row.unit_price ?? 0,
+                    discount_pct: mut.row.discount_pct ?? 0,
+                    tax_pct: mut.row.tax_pct ?? 0,
+                    status: mut.row.status || 'unpaid',
+                };
+                newRow.line_total = computeTotal(newRow);
+                nextRows.push(newRow);
+            } else if (mut.action === 'mark_paid' && mut.target_id) {
+                nextRows = nextRows.map((r) =>
+                    (r.id || r.tempId) === mut.target_id
+                        ? { ...r, status: 'paid', payment_mode: mut.row?.payment_mode || r.payment_mode }
+                        : r
+                );
+            }
+        }
+
+        if (nextRows.length === 0) nextRows = [EMPTY_ROW()];
+        setRows(nextRows);
+        setPendingMutations(null);
+        setCommand('');
+        toast.success('Applied chat command to ledger');
+    };
+
+    const visibleRows = useMemo(() => {
+        if (selectedPatientId === 'all') return rows;
+        const activePatient = opPatients.find((p) => p.id === selectedPatientId);
+        return rows.filter(
+            (r) =>
+                r.patient_id === selectedPatientId ||
+                (activePatient && r.patient_name.toLowerCase() === activePatient.name.toLowerCase()) ||
+                (!r.patient_name && !r.service_name)
+        );
+    }, [rows, selectedPatientId, opPatients]);
+
+    const totals = useMemo(() => {
+        return visibleRows.reduce(
+            (acc, r) => {
+                const t = computeTotal(r);
+                acc.grand += t;
+                if (r.status === 'paid') acc.paid += t;
+                else if (r.status !== 'void') acc.due += t;
+                return acc;
+            },
+            { grand: 0, paid: 0, due: 0 }
+        );
+    }, [visibleRows]);
+
+    return (
+        <div className="flex flex-col h-full bg-slate-50 text-slate-900 p-4 gap-3">
+            {/* Top Toolbar */}
+            <div className="flex flex-wrap items-center justify-between gap-2 bg-white border border-slate-200 rounded-lg px-4 py-2.5 shadow-sm">
+                <div>
+                    <h1 className="text-base font-semibold text-slate-900">Billing Ledger (Sheet + Chat)</h1>
+                    <p className="text-xs text-slate-500">
+                        Edit cells directly, paste from Excel, or type a command below (Ctrl+K).
+                    </p>
+                </div>
+                <div className="flex items-center gap-2">
+                    <div className="relative">
+                        <input
+                            type="text"
+                            value={patientSearch}
+                            onFocus={() => setShowPatientDropdown(true)}
+                            onBlur={() => setTimeout(() => setShowPatientDropdown(false), 180)}
+                            onChange={(e) => {
+                                setPatientSearch(e.target.value);
+                                setShowPatientDropdown(true);
+                                if (!e.target.value) setSelectedPatientId('all');
+                            }}
+                            placeholder="Search patient / UHID..."
+                            className="text-xs border border-slate-300 rounded-md px-2.5 py-1.5 bg-white w-52 focus:outline-none focus:ring-1 focus:ring-blue-500"
+                        />
+                        {showPatientDropdown && (
+                            <div className="absolute left-0 top-full mt-1 w-64 max-h-60 overflow-auto bg-white border border-slate-200 rounded-md shadow-lg z-30 text-xs">
+                                <button
+                                    type="button"
+                                    onMouseDown={() => {
+                                        setSelectedPatientId('all');
+                                        setPatientSearch('');
+                                        setShowPatientDropdown(false);
+                                    }}
+                                    className={`w-full text-left px-3 py-2 hover:bg-slate-100 font-medium ${selectedPatientId === 'all' ? 'bg-blue-50 text-blue-700' : ''}`}
+                                >
+                                    All Patients (Unified)
+                                </button>
+                                {opPatients.map((p) => (
+                                    <button
+                                        key={p.id}
+                                        type="button"
+                                        onMouseDown={() => {
+                                            setSelectedPatientId(p.id);
+                                            setPatientSearch(p.uhid ? `${p.name} (${p.uhid})` : p.name);
+                                            setShowPatientDropdown(false);
+                                        }}
+                                        className={`w-full text-left px-3 py-1.5 hover:bg-slate-100 border-t border-slate-100 ${selectedPatientId === p.id ? 'bg-blue-50 text-blue-700' : ''}`}
+                                    >
+                                        <div className="font-medium text-slate-900">{p.name}</div>
+                                        {p.uhid && <div className="text-[11px] text-slate-500">{p.uhid}</div>}
+                                    </button>
+                                ))}
+                            </div>
+                        )}
+                    </div>
+                    <select
+                        value={statusFilter}
+                        onChange={(e) => {
+                            setStatusFilter(e.target.value);
+                            loadLedger(e.target.value);
+                        }}
+                        className="text-xs border border-slate-300 rounded-md px-2.5 py-1.5 bg-white"
+                    >
+                        <option value="all">All Statuses</option>
+                        <option value="unpaid">Unpaid</option>
+                        <option value="partial">Partial</option>
+                        <option value="paid">Paid</option>
+                    </select>
+                    <button
+                        onClick={addRow}
+                        className="inline-flex items-center gap-1 text-xs font-medium px-2.5 py-1.5 rounded-md border border-slate-300 bg-white hover:bg-slate-50"
+                    >
+                        <Plus className="w-3.5 h-3.5" /> Row
+                    </button>
+                    <button
+                        onClick={() => {
+                            if (undoStack.length > 0) {
+                                setRows(undoStack[undoStack.length - 1]);
+                                setUndoStack((s) => s.slice(0, -1));
+                            }
+                        }}
+                        disabled={undoStack.length === 0}
+                        className="inline-flex items-center gap-1 text-xs font-medium px-2.5 py-1.5 rounded-md border border-slate-300 bg-white hover:bg-slate-50 disabled:opacity-40"
+                    >
+                        <RotateCcw className="w-3.5 h-3.5" /> Undo
+                    </button>
+                    <button
+                        onClick={handleExportXlsx}
+                        className="inline-flex items-center gap-1 text-xs font-medium px-2.5 py-1.5 rounded-md border border-slate-300 bg-white hover:bg-slate-50"
+                    >
+                        <Download className="w-3.5 h-3.5" /> Export
+                    </button>
+                    <button
+                        onClick={handleSaveAll}
+                        disabled={isSaving}
+                        className="inline-flex items-center gap-1 text-xs font-medium px-3 py-1.5 rounded-md bg-slate-900 text-white hover:bg-slate-800 disabled:opacity-50"
+                    >
+                        <Save className="w-3.5 h-3.5" /> {isSaving ? 'Saving...' : 'Save Ledger'}
+                    </button>
+                </div>
+            </div>
+
+            {/* Excel-Style Editable Grid */}
+            <div className="flex-1 overflow-auto bg-white border border-slate-200 rounded-lg shadow-sm">
+                <datalist id="billing-op-patients">
+                    {opPatients.map((p) => (
+                        <option key={p.id} value={p.uhid ? `${p.name} (${p.uhid})` : p.name} />
+                    ))}
+                </datalist>
+                <datalist id="billing-service-catalog">
+                    {catalog.map((c) => (
+                        <option key={c.id} value={c.name} />
+                    ))}
+                </datalist>
+                <table className="w-full border-collapse text-xs" onPaste={handlePasteFromExcel}>
+                    <thead className="bg-slate-100 sticky top-0 z-10 border-b border-slate-200 text-slate-600">
+                        <tr>
+                            <th className="w-8 p-2 border-r border-slate-200 text-center">#</th>
+                            <th className="p-2 border-r border-slate-200 text-left min-w-[160px]">Patient</th>
+                            <th className="p-2 border-r border-slate-200 text-left min-w-[190px]">Service / Item</th>
+                            <th className="p-2 border-r border-slate-200 text-right w-24">Price</th>
+                            <th className="p-2 border-r border-slate-200 text-right w-20">Disc %</th>
+                            <th className="p-2 border-r border-slate-200 text-right w-20">Tax %</th>
+                            <th className="p-2 border-r border-slate-200 text-right w-24">Total</th>
+                            <th className="p-2 border-r border-slate-200 text-left w-24">Status</th>
+                            <th className="p-2 border-r border-slate-200 text-left w-28">Mode</th>
+                            <th className="w-10 p-2 text-center">Del</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {visibleRows.map((row) => {
+                            const idx = rows.indexOf(row);
+                            const rowKey = row.id || row.tempId || String(idx);
+                            const isSelected = selectedIds.includes(rowKey);
+                            return (
+                                <tr key={rowKey} className={`border-b border-slate-100 hover:bg-blue-50/40 ${isSelected ? 'bg-blue-50' : ''}`}>
+                                    <td className="p-1.5 border-r border-slate-200 text-center text-slate-400">
+                                        <input
+                                            type="checkbox"
+                                            checked={isSelected}
+                                            onChange={(e) => {
+                                                setSelectedIds((prev) =>
+                                                    e.target.checked ? [...prev, rowKey] : prev.filter((id) => id !== rowKey)
+                                                );
+                                            }}
+                                        />
+                                    </td>
+                                    <td className="p-0 border-r border-slate-200">
+                                        <select
+                                            value={row.patient_name}
+                                            onChange={(e) => updateCell(idx, 'patient_name', e.target.value)}
+                                            className="w-full px-2 py-1.5 bg-transparent focus:outline-none focus:bg-white focus:ring-1 focus:ring-blue-500"
+                                        >
+                                            <option value="">Select OP Patient...</option>
+                                            {opPatients.map((p) => (
+                                                <option key={p.id} value={p.name}>
+                                                    {p.uhid ? `${p.name} (${p.uhid})` : p.name}
+                                                </option>
+                                            ))}
+                                        </select>
+                                    </td>
+                                    <td className="p-0 border-r border-slate-200">
+                                        <select
+                                            value={row.service_name}
+                                            onChange={(e) => updateCell(idx, 'service_name', e.target.value)}
+                                            className="w-full px-2 py-1.5 bg-transparent focus:outline-none focus:bg-white focus:ring-1 focus:ring-blue-500"
+                                        >
+                                            <option value="">Select Service / Treatment...</option>
+                                            {catalog.map((c) => (
+                                                <option key={c.id} value={c.name}>
+                                                    {c.name} ({c.default_price})
+                                                </option>
+                                            ))}
+                                        </select>
+                                    </td>
+                                    <td className="p-0 border-r border-slate-200">
+                                        <input
+                                            type="number"
+                                            min={0}
+                                            value={row.unit_price}
+                                            onChange={(e) => updateCell(idx, 'unit_price', Number(e.target.value))}
+                                            className="w-full px-2 py-1.5 text-right bg-transparent focus:outline-none focus:bg-white focus:ring-1 focus:ring-blue-500"
+                                        />
+                                    </td>
+                                    <td className="p-0 border-r border-slate-200">
+                                        <input
+                                            type="number"
+                                            min={0}
+                                            max={100}
+                                            value={row.discount_pct}
+                                            onChange={(e) => updateCell(idx, 'discount_pct', Number(e.target.value))}
+                                            className="w-full px-2 py-1.5 text-right bg-transparent focus:outline-none focus:bg-white focus:ring-1 focus:ring-blue-500"
+                                        />
+                                    </td>
+                                    <td className="p-0 border-r border-slate-200">
+                                        <input
+                                            type="number"
+                                            min={0}
+                                            max={100}
+                                            value={row.tax_pct}
+                                            onChange={(e) => updateCell(idx, 'tax_pct', Number(e.target.value))}
+                                            className="w-full px-2 py-1.5 text-right bg-transparent focus:outline-none focus:bg-white focus:ring-1 focus:ring-blue-500"
+                                        />
+                                    </td>
+                                    <td className="px-2 py-1.5 border-r border-slate-200 text-right font-semibold text-slate-800 bg-slate-50/60">
+                                        {computeTotal(row).toFixed(2)}
+                                    </td>
+                                    <td className="p-0 border-r border-slate-200">
+                                        <select
+                                            value={row.status}
+                                            onChange={(e) => updateCell(idx, 'status', e.target.value)}
+                                            className="w-full px-1.5 py-1.5 bg-transparent focus:outline-none"
+                                        >
+                                            <option value="unpaid">Unpaid</option>
+                                            <option value="partial">Partial</option>
+                                            <option value="paid">Paid</option>
+                                            <option value="void">Void</option>
+                                        </select>
+                                    </td>
+                                    <td className="p-0 border-r border-slate-200">
+                                        <select
+                                            value={row.payment_mode || ''}
+                                            onChange={(e) => updateCell(idx, 'payment_mode', e.target.value)}
+                                            className="w-full px-1.5 py-1.5 bg-transparent focus:outline-none"
+                                        >
+                                            <option value="">--</option>
+                                            <option value="cash">Cash</option>
+                                            <option value="upi">UPI</option>
+                                            <option value="card">Card</option>
+                                            <option value="insurance">Insurance</option>
+                                            <option value="bank_transfer">Bank</option>
+                                        </select>
+                                    </td>
+                                    <td className="p-1 text-center">
+                                        <button onClick={() => deleteRow(idx)} className="text-slate-400 hover:text-red-600 p-1">
+                                            <Trash2 className="w-3.5 h-3.5" />
+                                        </button>
+                                    </td>
+                                </tr>
+                            );
+                        })}
+                    </tbody>
+                </table>
+            </div>
+
+            {/* Summary Strip */}
+            <div className="flex items-center justify-between text-xs bg-white border border-slate-200 rounded-lg px-4 py-2">
+                <span className="text-slate-500">{rows.length} row(s) | Tip: Paste tab-separated rows directly from Excel</span>
+                <div className="flex items-center gap-6 font-medium">
+                    <span>Total: <strong className="text-slate-900">{totals.grand.toFixed(2)}</strong></span>
+                    <span>Paid: <strong className="text-emerald-700">{totals.paid.toFixed(2)}</strong></span>
+                    <span>Balance Due: <strong className="text-amber-700">{totals.due.toFixed(2)}</strong></span>
+                </div>
+            </div>
+
+            {/* Pop-out Billing Chat (Movable) */}
+            <div
+                ref={widgetRef}
+                style={chatPos ? { left: chatPos.x, top: chatPos.y } : undefined}
+                className={`fixed z-40 flex flex-col items-end gap-2 ${chatPos ? '' : 'bottom-6 right-6'}`}
+            >
+                {isChatOpen && (
+                    <div className="w-96 bg-white border border-slate-200 rounded-xl shadow-2xl overflow-hidden flex flex-col">
+                        <div
+                            onMouseDown={startDrag}
+                            title="Drag to move"
+                            className="flex items-center justify-between px-4 py-2.5 bg-slate-900 text-white text-xs font-medium cursor-move select-none"
+                        >
+                            <div className="flex items-center gap-2">
+                                <Terminal className="w-4 h-4" />
+                                <span>Billing Assistant (Ctrl+K)</span>
+                            </div>
+                            <button
+                                type="button"
+                                onClick={() => setIsChatOpen(false)}
+                                className="text-slate-300 hover:text-white"
+                            >
+                                <X className="w-4 h-4" />
+                            </button>
+                        </div>
+
+                        <div className="p-3 space-y-2.5 text-xs">
+                            <div className="max-h-56 overflow-y-auto space-y-2 pr-1">
+                                {chatMessages.map((msg, i) => (
+                                    <div
+                                        key={i}
+                                        className={`px-3 py-2 rounded-lg max-w-[85%] ${
+                                            msg.role === 'user'
+                                                ? 'ml-auto bg-slate-900 text-white'
+                                                : 'mr-auto bg-slate-100 text-slate-800'
+                                        }`}
+                                    >
+                                        {msg.text}
+                                    </div>
+                                ))}
+                            </div>
+
+                            {pendingMutations && (
+                                <div className="bg-amber-50 border border-amber-200 rounded-lg p-2.5 space-y-2">
+                                    <div className="flex items-start gap-1.5 text-amber-900 font-medium">
+                                        <Sparkles className="w-3.5 h-3.5 text-amber-600 shrink-0 mt-0.5" />
+                                        <span>{pendingMutations.map((m) => m.summary).join(' | ')}</span>
+                                    </div>
+                                    <div className="flex items-center gap-2">
+                                        <button
+                                            type="button"
+                                            onClick={applyPendingMutations}
+                                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-emerald-600 text-white hover:bg-emerald-700"
+                                        >
+                                            <Check className="w-3.5 h-3.5" /> Apply
+                                        </button>
+                                        <button
+                                            type="button"
+                                            onClick={() => setPendingMutations(null)}
+                                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-slate-300 bg-white hover:bg-slate-50"
+                                        >
+                                            <X className="w-3.5 h-3.5" /> Discard
+                                        </button>
+                                    </div>
+                                </div>
+                            )}
+
+                            <form onSubmit={handleChatSubmit} className="flex items-center gap-2 border border-slate-300 rounded-lg px-2.5 py-1.5 focus-within:ring-1 focus-within:ring-slate-900">
+                                <input
+                                    ref={chatInputRef}
+                                    value={command}
+                                    onChange={(e) => setCommand(e.target.value)}
+                                    placeholder="Type a billing command..."
+                                    className="flex-1 text-xs bg-transparent focus:outline-none"
+                                />
+                                <button
+                                    type="submit"
+                                    disabled={isParsing || !command.trim()}
+                                    className="px-2.5 py-1 text-xs font-medium rounded bg-slate-900 text-white hover:bg-slate-800 disabled:opacity-40"
+                                >
+                                    {isParsing ? '...' : 'Run'}
+                                </button>
+                            </form>
+                        </div>
+                    </div>
+                )}
+
+                <button
+                    type="button"
+                    onMouseDown={startDrag}
+                    onClick={() => {
+                        if (dragRef.current?.moved) return;
+                        setIsChatOpen((o) => !o);
+                        setTimeout(() => chatInputRef.current?.focus(), 50);
+                    }}
+                    title="Click to open or drag to move"
+                    className="inline-flex items-center gap-2 px-4 py-2.5 rounded-full bg-slate-900 text-white text-xs font-medium shadow-lg hover:bg-slate-800 cursor-move select-none"
+                >
+                    <Terminal className="w-4 h-4" />
+                    <span>{isChatOpen ? 'Close Chat' : 'Billing Chat'}</span>
+                </button>
+            </div>
+        </div>
+    );
+};

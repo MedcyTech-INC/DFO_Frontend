@@ -1,6 +1,7 @@
 import React, { useState, useEffect, Suspense, lazy } from 'react';
 import { BrowserRouter, Routes, Route, Navigate, useNavigate } from 'react-router-dom';
 import { LoginCard } from './components/LoginCard';
+import { BillingLedgerView } from './components/BillingLedgerView';
 import { LandingPage } from './components/LandingPage';
 import { SystemLogin } from './components/superadmin/SystemLogin';
 
@@ -314,6 +315,7 @@ const AppContent: React.FC = () => {
           </div>
         } />
         <Route path="/control-tower" element={user ? <ControlTower onLogout={handleLogout} userRole={userRole} /> : <Navigate to="/login" replace />} />
+        <Route path="/billing" element={user ? <BillingLedgerView /> : <Navigate to="/login" replace />} />
         <Route path="/dashboard/*" element={user ? <Dashboard onLogout={handleLogout} userRole={userRole} /> : <Navigate to="/login" replace />} />
         
         {/* Super Admin Routes */}

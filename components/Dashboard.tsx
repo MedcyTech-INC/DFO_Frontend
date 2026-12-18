@@ -6,6 +6,8 @@ import { AnalyticsView } from './AnalyticsView';
 import { LeadsView } from './LeadsView';
 import { AppointmentsView } from './AppointmentsView';
 import { PatientsView } from './PatientsView';
+import { BillingLedgerView } from './BillingLedgerView';
+import { RoleDashboardShell } from './RoleDashboardShell';
 import { UnassignedDocumentsView } from './UnassignedDocumentsView';
 import { SettingsView } from './SettingsView';
 import { PatientProfile } from './PatientProfile';
@@ -232,6 +234,18 @@ export const Dashboard: React.FC<DashboardProps> = ({ onLogout, userRole }) => {
   const [toast, setToast] = useState<{ show: boolean; message: string }>({ show: false, message: '' });
   const [globalSearch, setGlobalSearch] = useState('');
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+  const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
+  const [totalPatientsCount, setTotalPatientsCount] = useState<number>(0);
+  const [recentPatients, setRecentPatients] = useState<any[]>([]);
+
+  useEffect(() => {
+    api.getPatients({ page: 1, limit: 10 }).then((res: any) => {
+      const total = res?.pagination?.total ?? (Array.isArray(res?.data) ? res.data.length : res?.data?.items?.length || 0);
+      setTotalPatientsCount(total);
+      const items = Array.isArray(res) ? res : Array.isArray(res?.data) ? res.data : res?.data?.items || res?.items || [];
+      setRecentPatients(items);
+    }).catch(() => {});
+  }, []);
   const [isProfileDropdownOpen, setIsProfileDropdownOpen] = useState(false);
   const [isProfileModalOpen, setIsProfileModalOpen] = useState(false);
   const [isChangePasswordModalOpen, setIsChangePasswordModalOpen] = useState(false);
@@ -538,7 +552,17 @@ export const Dashboard: React.FC<DashboardProps> = ({ onLogout, userRole }) => {
       )}
 
       {/* Sidebar */}
-      <aside className={`w-56 md:w-52 lg:w-60 xl:w-[240px] bg-brand-surface flex-shrink-0 flex flex-col border-r border-brand-border fixed h-full z-50 transition-transform duration-300 ${isMobileMenuOpen ? 'translate-x-0' : '-translate-x-full'} md:translate-x-0`}>
+      <aside className={`w-56 md:w-52 lg:w-60 xl:w-[240px] bg-brand-surface flex-shrink-0 flex flex-col border-r border-brand-border fixed h-full z-50 transition-transform duration-300 ${isMobileMenuOpen ? 'translate-x-0' : '-translate-x-full'} ${isSidebarCollapsed ? 'md:-translate-x-full' : 'md:translate-x-0'}`}>
+        <div className="hidden md:flex items-center justify-end px-3 pt-3 pb-1">
+          <button
+            type="button"
+            onClick={() => setIsSidebarCollapsed(true)}
+            className="p-1.5 rounded-lg text-slate-500 hover:text-slate-800 hover:bg-slate-100"
+            title="Collapse sidebar"
+          >
+            <Menu size={18} />
+          </button>
+        </div>
         {/* Logo Area */}
         <div className="p-4 flex items-center space-x-3">
           <div className="w-8 h-8 flex items-center justify-center flex-shrink-0">
@@ -555,9 +579,15 @@ export const Dashboard: React.FC<DashboardProps> = ({ onLogout, userRole }) => {
           <div className="space-y-1.5">
             <div className="text-[10px] font-bold text-brand-textSecondary uppercase tracking-widest px-4 mb-3 opacity-80">Operations</div>
             <NavItem
+              icon={<LayoutDashboard size={20} />}
+              label="Dashboard"
+              active={location.pathname === '/dashboard' || location.pathname === '/dashboard/'}
+              onClick={() => navigate('/dashboard')}
+            />
+            <NavItem
               icon={userRole === UserRole.DOCTOR ? <Stethoscope size={20} /> : <LayoutDashboard size={20} />}
-              label={userRole === UserRole.NURSE ? "Vitals Intake" : userRole === UserRole.DOCTOR ? "OPD Consultation Queue" : "Dashboard"}
-              active={location.pathname === '/dashboard' || location.pathname === '/dashboard/' || (userRole === UserRole.NURSE && location.pathname === '/dashboard/nurse') || (userRole === UserRole.DOCTOR && (location.pathname === '/dashboard' || location.pathname === '/dashboard/doctor'))}
+              label={userRole === UserRole.NURSE ? "Vitals Intake" : userRole === UserRole.DOCTOR ? "OPD Consultation Queue" : "Overview"}
+              active={(userRole === UserRole.NURSE && location.pathname === '/dashboard/nurse') || (userRole === UserRole.DOCTOR && location.pathname === '/dashboard/doctor')}
               onClick={() => navigate(userRole === UserRole.NURSE ? '/dashboard/nurse' : userRole === UserRole.DOCTOR ? '/dashboard/doctor' : '/dashboard')}
             />
             <NavItem
@@ -732,6 +762,12 @@ export const Dashboard: React.FC<DashboardProps> = ({ onLogout, userRole }) => {
             } catch (e) { }
             return null;
           })()}
+            <NavItem
+              icon={<FileText size={20} />}
+              label="Billing"
+              active={location.pathname === '/dashboard/billing'}
+              onClick={() => navigate('/dashboard/billing')}
+            />
         </nav>
 
         {/* System Status Pill */}
@@ -747,9 +783,50 @@ export const Dashboard: React.FC<DashboardProps> = ({ onLogout, userRole }) => {
       </aside>
 
       {/* Main Content Area */}
-      <main className={`flex-1 overflow-y-auto overflow-x-hidden md:ml-52 lg:ml-60 xl:ml-[240px] flex flex-col relative z-10 bg-brand-bg`}>
+      <main className={`flex-1 overflow-y-auto overflow-x-hidden ${isSidebarCollapsed ? 'md:ml-0' : 'md:ml-52 lg:ml-60 xl:ml-[240px]'} flex flex-col relative z-10 bg-brand-bg transition-all duration-300`}>
+        {/* Logo stays inline in header when sidebar is collapsed */}
         {/* Header */}
-        <header className="bg-brand-surface border-b border-brand-border px-3.5 sm:px-5 py-2.5 sm:py-3 flex justify-between items-center flex-shrink-0 gap-2 sm:gap-3">
+        <header className="bg-brand-surface border-b border-brand-border px-3.5 sm:px-5 py-2.5 sm:py-3 flex justify-between items-center flex-shrink-0 gap-2 sm:gap-3 transition-all duration-300">
+          {isSidebarCollapsed && (
+            <div className="hidden md:inline-flex items-center gap-2.5 shrink-0 mr-2">
+              <button
+                type="button"
+                onClick={() => setIsSidebarCollapsed(false)}
+                className="p-1.5 rounded-lg text-slate-600 hover:bg-slate-100"
+                title="Expand sidebar"
+              >
+                <Menu size={18} />
+              </button>
+              <img src="/logo.png" alt="Logo" className="w-7 h-7 object-contain" onError={(e) => { (e.target as HTMLImageElement).style.display = 'none'; }} />
+              <span className="text-sm font-bold text-slate-900 tracking-tight">Medcy Health Tech</span>
+            </div>
+          )}
+          {/* Top Pill Navigation (Base Design) */}
+          <nav className="hidden lg:inline-flex items-center bg-slate-100/90 p-1 rounded-full border border-slate-200/70 gap-0.5">
+            {[
+              { label: 'Dashboard', path: '/dashboard' },
+              { label: 'Patients', path: '/dashboard/patients' },
+              { label: 'Appointments', path: '/dashboard/appointments' },
+              { label: 'Billing', path: '/dashboard/billing' },
+              { label: 'Activity Log', path: '/dashboard/audit-logs' },
+            ].map((item) => {
+              const active = location.pathname === item.path;
+              return (
+                <button
+                  key={item.path}
+                  type="button"
+                  onClick={() => navigate(item.path)}
+                  className={`px-3.5 py-1.5 rounded-full text-xs font-medium transition-all ${
+                    active
+                      ? 'bg-white text-slate-900 shadow-sm font-semibold'
+                      : 'text-slate-500 hover:text-slate-800'
+                  }`}
+                >
+                  {item.label}
+                </button>
+              );
+            })}
+          </nav>
 
           {/* Left side: Mobile Toggle + Logo + Search Bar */}
           <div className="flex items-center gap-2 sm:gap-3 flex-1 min-w-0">
@@ -986,22 +1063,121 @@ export const Dashboard: React.FC<DashboardProps> = ({ onLogout, userRole }) => {
         <div className={`flex-1 flex flex-col min-h-0 relative ${location.pathname.includes('cro-inbox') || location.pathname.includes('leads') || location.pathname.includes('sakhi-escalations') ? 'p-0' : 'p-3 sm:p-4 md:p-6 lg:p-8'}`}>
           <Routes>
             <Route index element={
-              userRole === UserRole.NURSE ? <Navigate to="/dashboard/nurse" replace /> :
-                <DashboardHome
-                  userRole={userRole}
-                  leads={leads}
-                  appointments={appointments}
-                  upcomingAppointments={upcomingAppointments}
-                  leadsInCROQueue={leadsInCROQueue}
-                  leadsConvertedToday={leadsConvertedToday}
-                  onCheckIn={handleCheckIn}
-                  onReschedule={(id) => setRescheduleId(id)}
-                  onCancelAppointment={handleCancelAppointment}
-                  onUpdateLead={handleUpdateLead}
-                  onOpenAddLeadModal={() => setIsAddLeadModalOpen(true)}
-                  onNavigateToLeads={handleNavigateToLeads}
-                  onPatientSelect={handlePatientSelect}
-                />
+              <RoleDashboardShell
+                userName={userRole}
+                subtitle={
+                  userRole === UserRole.NURSE
+                    ? 'Vitals intake, triage queue, and patient readiness.'
+                    : userRole === UserRole.DOCTOR
+                    ? 'OPD consultation queue, lab reviews, and follow-ups.'
+                    : userRole === UserRole.FRONTDESK
+                    ? 'Check-ins, walk-ins, and frontdesk billing.'
+                    : userRole === UserRole.CRO
+                    ? 'Lead pipeline, conversions, and follow-up outreach.'
+                    : 'Clinic-wide operations, patients, and revenue overview.'
+                }
+                primaryActionLabel={
+                  userRole === UserRole.CRO
+                    ? '+ Add Lead'
+                    : userRole === UserRole.FRONTDESK
+                    ? '+ Walk-In'
+                    : userRole === UserRole.DOCTOR
+                    ? 'Open Queue'
+                    : userRole === UserRole.NURSE
+                    ? 'Vitals Intake'
+                    : 'Open Billing'
+                }
+                onPrimaryAction={() => {
+                  if (userRole === UserRole.CRO) setIsAddLeadModalOpen(true);
+                  else if (userRole === UserRole.FRONTDESK) navigate('/dashboard/appointments');
+                  else if (userRole === UserRole.DOCTOR) navigate('/dashboard/doctor');
+                  else if (userRole === UserRole.NURSE) navigate('/dashboard/nurse');
+                  else navigate('/dashboard/billing');
+                }}
+                kpis={
+                  userRole === UserRole.CRO
+                    ? [
+                        { label: 'Active Leads', value: leads.length, icon: 'users', tone: 'emerald' },
+                        { label: 'In CRO Queue', value: leadsInCROQueue, icon: 'activity', tone: 'sky' },
+                        { label: 'Converted Today', value: leadsConvertedToday, icon: 'calendar', tone: 'amber' },
+                        { label: 'Attention Flags', value: leads.filter((l: any) => l.status === 'Stalled').length, icon: 'alert', tone: 'rose' },
+                      ]
+                    : [
+                        { label: 'Patients Tracked', value: totalPatientsCount || appointments.length, icon: 'users', tone: 'emerald' },
+                        { label: 'Appointments', value: appointments.length, icon: 'calendar', tone: 'sky' },
+                        { label: 'Upcoming', value: upcomingAppointments.length, icon: 'file', tone: 'amber' },
+                        { label: 'Active Leads', value: leadsInCROQueue, icon: 'alert', tone: 'rose' },
+                      ]
+                }
+                carouselTitle={
+                  userRole === UserRole.CRO ? 'Leads Requiring Follow-up' : 'Requiring Review'
+                }
+                carouselCount={userRole === UserRole.CRO ? leads.length : (appointments.length || recentPatients.length)}
+                carouselItems={
+                  userRole === UserRole.CRO
+                    ? leads.slice(0, 9).map((l: any) => ({
+                        id: l.id,
+                        title: l.name || 'Lead',
+                        subtitle: l.phone || l.source || 'Inquiry',
+                        tag: l.status || 'New',
+                        date: l.createdAt ? new Date(l.createdAt).toLocaleDateString() : 'Today',
+                        onClick: () => navigate('/dashboard/leads'),
+                      }))
+                    : (appointments.length > 0
+                        ? appointments.slice(0, 9).map((a: any) => ({
+                            id: a.id,
+                            title: a.patientName || 'Patient',
+                            subtitle: a.doctorName || a.type || 'OP Consultation',
+                            tag: a.status || 'Scheduled',
+                            date: a.date || 'Today',
+                            onClick: () => navigate('/dashboard/appointments'),
+                          }))
+                        : recentPatients.slice(0, 9).map((p: any) => ({
+                            id: p.id,
+                            title: p.full_name || p.name || 'Patient',
+                            subtitle: p.uhid || p.patient_uid || p.phone || 'Registered Patient',
+                            tag: p.status || 'Active',
+                            date: p.created_at ? new Date(p.created_at).toLocaleDateString() : 'Active',
+                            onClick: () => navigate('/dashboard/patients'),
+                          })))
+                }
+                onViewAllCarousel={() => navigate(userRole === UserRole.CRO ? '/dashboard/leads' : '/dashboard/appointments')}
+                chartTitle={userRole === UserRole.CRO ? 'Lead Pipeline Activity' : 'Clinic Activity'}
+                chartLegend={['Completed', 'In Progress', 'Attention']}
+                weeklyBars={[
+                  { day: 'Mon', primary: Math.max(2, appointments.length), secondary: 3, alert: 1 },
+                  { day: 'Tue', primary: Math.max(3, leads.length % 10), secondary: 4, alert: 1 },
+                  { day: 'Wed', primary: 5, secondary: 3, alert: 2 },
+                  { day: 'Thu', primary: Math.max(4, upcomingAppointments.length), secondary: 5, alert: 1 },
+                  { day: 'Fri', primary: 4, secondary: 2, alert: 1 },
+                  { day: 'Sat', primary: 3, secondary: 2, alert: 0 },
+                  { day: 'Sun', primary: 1, secondary: 1, alert: 0 },
+                ]}
+                onViewChartDetails={() => navigate(userRole === UserRole.CRO ? '/dashboard/leads' : '/dashboard/appointments')}
+                recentActivity={(appointments.length > 0
+                  ? appointments.slice(0, 5).map((a: any, i: number) => ({
+                      id: a.id || String(i),
+                      title: `${a.patientName || 'Patient'} — ${a.type || 'OP Visit'}`,
+                      subtitle: a.doctorName || a.status || 'Scheduled',
+                      time: a.time || 'Today',
+                      critical: a.status === 'Urgent',
+                    }))
+                  : recentPatients.slice(0, 5).map((p: any, i: number) => ({
+                      id: p.id || String(i),
+                      title: `${p.full_name || p.name || 'Patient'}`,
+                      subtitle: p.uhid || p.patient_uid || 'Patient record',
+                      time: p.created_at ? new Date(p.created_at).toLocaleDateString() : 'Recent',
+                      critical: false,
+                    })))}
+                criticalCount={appointments.filter((a: any) => a.status === 'Urgent').length}
+                aiInsightTitle={
+                  userRole === UserRole.CRO
+                    ? `${leadsInCROQueue} leads active in CRO queue`
+                    : `${appointments.length} OP appointments active`
+                }
+                aiInsightSubtitle="Live operational summary for your role."
+                aiInsightMetric={`${totalPatientsCount || appointments.length} total patients`}
+              />
             } />
             <Route path="leads" element={
               <div className="w-full flex-1 bg-brand-surface rounded-lg shadow-2xs border border-brand-border overflow-hidden animate-slide-up flex flex-col min-h-0">
@@ -1037,6 +1213,11 @@ export const Dashboard: React.FC<DashboardProps> = ({ onLogout, userRole }) => {
             <Route path="patients" element={
               <div className="w-full flex-1 flex flex-col animate-slide-up min-h-0">
                 <PatientsView userRole={userRole} onNavigateToLeads={() => { setLeadsFilter('All'); navigate('/dashboard/leads'); }} />
+              </div>
+            } />
+            <Route path="billing" element={
+              <div className="w-full flex-1 flex flex-col animate-slide-up min-h-0">
+                <BillingLedgerView />
               </div>
             } />
             <Route path="doctor" element={

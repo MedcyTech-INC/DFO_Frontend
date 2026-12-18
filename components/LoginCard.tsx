@@ -75,7 +75,7 @@ export const LoginCard: React.FC<LoginCardProps> = ({
     setError(null);
 
     try {
-      const response = await api.login({ email, password, role: selectedRole } as any);
+      const response = await api.login({ email, password } as any);
       
       let actualRole = UserRole.DOCTOR;
       if (response.user && response.user.role) {
@@ -85,24 +85,6 @@ export const LoginCard: React.FC<LoginCardProps> = ({
         else if (rawRole.includes('NURSE')) actualRole = UserRole.NURSE;
         else if (rawRole.includes('FRONT') || rawRole.includes('RECEPTION')) actualRole = UserRole.FRONT_DESK;
         else if (rawRole.includes('CRO') || rawRole.includes('SALES')) actualRole = UserRole.CRO;
-      }
-
-      // Enforce portal department matching
-      if (actualRole !== selectedRole) {
-        const roleLabelMap: Record<UserRole, string> = {
-          [UserRole.DOCTOR]: 'Doctor',
-          [UserRole.ADMIN]: 'Clinic Admin',
-          [UserRole.NURSE]: 'Nurse',
-          [UserRole.FRONT_DESK]: 'Front Desk',
-          [UserRole.CRO]: 'CRO'
-        };
-        const selectedLabel = roleLabelMap[selectedRole] || selectedRole;
-        const actualLabel = roleLabelMap[actualRole] || actualRole;
-
-        const roleError = `Access Denied: Your account is registered as ${actualLabel}. You cannot sign in through the ${selectedLabel} portal. Please select the ${actualLabel} tab.`;
-        setError(roleError);
-        toast.error(`Wrong Portal: Please switch to the ${actualLabel} tab.`);
-        return;
       }
 
       toast.success(`Welcome, ${response.user?.name || 'Staff Member'} (${actualRole})`);
@@ -256,36 +238,6 @@ export const LoginCard: React.FC<LoginCardProps> = ({
         {/* ========================================================================= */}
         {viewMode === 'login' && (
           <div className="animate-fadeIn space-y-5">
-            {/* Segmented Role Selector */}
-            <div>
-              <label className="block text-[11px] font-bold text-brand-textSecondary uppercase tracking-wider mb-2">
-                Select Department / Portal
-              </label>
-              <div className="grid grid-cols-5 gap-1.5 p-1 bg-brand-bg rounded-2xl border border-brand-border">
-                {roles.map((item) => {
-                  const Icon = item.icon;
-                  const isActive = selectedRole === item.role;
-                  return (
-                    <button
-                      key={item.role}
-                      type="button"
-                      onClick={() => { setSelectedRole(item.role); setError(null); }}
-                      className={`flex flex-col items-center justify-center py-2.5 px-1 rounded-xl transition-all ${
-                        isActive 
-                          ? 'bg-brand-surface text-brand-primary shadow-sm border border-brand-border font-bold' 
-                          : 'text-brand-textSecondary hover:text-brand-textPrimary hover:bg-white/5'
-                      }`}
-                    >
-                      <Icon size={17} className={isActive ? 'text-brand-primary' : 'text-brand-textSecondary'} />
-                      <span className="text-[10px] mt-1 text-center font-bold truncate max-w-full">
-                        {item.label}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
             {/* Login Form */}
             <form onSubmit={handleLoginSubmit} className="space-y-4">
               <div>
