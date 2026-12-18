@@ -47,6 +47,8 @@ export const BillingLedgerView: React.FC = () => {
     const [statusFilter, setStatusFilter] = useState<string>('all');
     const [modeFilter, setModeFilter] = useState<string>('all');
     const [categoryFilter, setCategoryFilter] = useState<string>('all');
+    const [currentPage, setCurrentPage] = useState<number>(1);
+    const pageSize = 20;
     const [selectedPatientId, setSelectedPatientId] = useState<string>('all');
     const [patientSearch, setPatientSearch] = useState<string>('');
     const [showPatientDropdown, setShowPatientDropdown] = useState<boolean>(false);
@@ -698,7 +700,9 @@ export const BillingLedgerView: React.FC = () => {
                             <th className="p-3 text-left font-medium">Bill ID</th>
                             <th className="p-3 text-left font-medium">Patient Name</th>
                             <th className="p-3 text-left font-medium">Service / Treatment</th>
+                            <th className="p-3 text-left font-medium">Category</th>
                             <th className="p-3 text-left font-medium">Status</th>
+                            <th className="p-3 text-left font-medium">Payment Mode</th>
                             <th className="p-3 text-right font-medium">Total Amount</th>
                         </tr>
                     </thead>
@@ -712,6 +716,7 @@ export const BillingLedgerView: React.FC = () => {
                         ) : (
                             visibleRows
                                 .filter((r) => r.patient_name || r.service_name)
+                                .slice((currentPage - 1) * pageSize, currentPage * pageSize)
                                 .map((row, i) => (
                                     <tr
                                         key={row.id || row.tempId || i}
@@ -738,7 +743,9 @@ export const BillingLedgerView: React.FC = () => {
                                             </div>
                                         </td>
                                         <td className="p-3 text-slate-700">{row.service_name}</td>
+                                        <td className="p-3 text-slate-600">{row.category || 'General'}</td>
                                         <td className="p-3 capitalize text-slate-600">{row.status}</td>
+                                        <td className="p-3 uppercase text-slate-500">{row.payment_mode || '--'}</td>
                                         <td className="p-3 text-right font-semibold text-slate-900">₹{computeTotal(row).toFixed(2)}</td>
                                     </tr>
                                 ))
@@ -746,6 +753,38 @@ export const BillingLedgerView: React.FC = () => {
                     </tbody>
                 </table>
             </div>
+
+            {/* Pagination Footer */}
+            {(() => {
+                const totalFiltered = visibleRows.filter((r) => r.patient_name || r.service_name).length;
+                const totalPages = Math.max(1, Math.ceil(totalFiltered / pageSize));
+                const startIdx = totalFiltered === 0 ? 0 : (currentPage - 1) * pageSize + 1;
+                const endIdx = Math.min(totalFiltered, currentPage * pageSize);
+                return (
+                    <div className="flex items-center justify-between text-xs text-slate-500 pt-2 border-t border-slate-100">
+                        <span>Showing {startIdx} to {endIdx} of {totalFiltered} results</span>
+                        <div className="flex items-center gap-2">
+                            <button
+                                type="button"
+                                onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                                disabled={currentPage <= 1}
+                                className="px-3 py-1 rounded-md border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-40"
+                            >
+                                Previous
+                            </button>
+                            <span className="font-medium text-slate-700">Page {currentPage} of {totalPages}</span>
+                            <button
+                                type="button"
+                                onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                                disabled={currentPage >= totalPages}
+                                className="px-3 py-1 rounded-md border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-40"
+                            >
+                                Next
+                            </button>
+                        </div>
+                    </div>
+                );
+            })()}
 
             {/* Inline Expandable Billing Ledger (expands on Add New Log Sheet, compresses on Save) */}
             {isLedgerModalOpen && (
@@ -936,6 +975,38 @@ export const BillingLedgerView: React.FC = () => {
                     </tbody>
                 </table>
             </div>
+
+            {/* Pagination Footer */}
+            {(() => {
+                const totalFiltered = visibleRows.filter((r) => r.patient_name || r.service_name).length;
+                const totalPages = Math.max(1, Math.ceil(totalFiltered / pageSize));
+                const startIdx = totalFiltered === 0 ? 0 : (currentPage - 1) * pageSize + 1;
+                const endIdx = Math.min(totalFiltered, currentPage * pageSize);
+                return (
+                    <div className="flex items-center justify-between text-xs text-slate-500 pt-2 border-t border-slate-100">
+                        <span>Showing {startIdx} to {endIdx} of {totalFiltered} results</span>
+                        <div className="flex items-center gap-2">
+                            <button
+                                type="button"
+                                onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                                disabled={currentPage <= 1}
+                                className="px-3 py-1 rounded-md border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-40"
+                            >
+                                Previous
+                            </button>
+                            <span className="font-medium text-slate-700">Page {currentPage} of {totalPages}</span>
+                            <button
+                                type="button"
+                                onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                                disabled={currentPage >= totalPages}
+                                className="px-3 py-1 rounded-md border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-40"
+                            >
+                                Next
+                            </button>
+                        </div>
+                    </div>
+                );
+            })()}
 
             {/* Summary Strip */}
             <div className="flex items-center justify-between text-xs bg-white border border-slate-200 rounded-lg px-4 py-2">
