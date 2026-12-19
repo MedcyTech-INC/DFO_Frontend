@@ -418,46 +418,56 @@ export const PatientsView: React.FC<PatientsViewProps> = ({ onNavigateToLeads, u
     return (
         <div className="flex flex-col h-full gap-4 lg:gap-6 relative">
 
-            {/* Summary Metrics (4-Card Base Design) */}
+            {/* Summary Metrics (Mint Bento SaaS) */}
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-                <div className="bg-white border border-slate-200/80 rounded-2xl p-4 shadow-2xs flex flex-col justify-between gap-2">
+                <div className="bg-white border border-[rgba(13,14,16,0.04)] rounded-3xl p-5 flex flex-col justify-between gap-2">
                     <div className="flex items-center justify-between">
-                        <span className="text-xs font-medium text-slate-500">Total patients</span>
-                        <div className="w-7 h-7 rounded-full bg-slate-100 flex items-center justify-center text-slate-600">
+                        <span className="text-xs font-medium text-[#8B929A]">Total patients</span>
+                        <div className="w-7 h-7 rounded-full bg-[#F4F5F7] flex items-center justify-center text-[#0D0E10]">
                             <Users size={14} />
                         </div>
                     </div>
-                    <h3 className="text-2xl font-bold text-slate-900">{totalPatients.toLocaleString()}</h3>
+                    <h3 className="font-display text-2xl font-bold text-[#0D0E10]">{totalPatients.toLocaleString()}</h3>
+                    <div className="flex items-center gap-[3px] w-full overflow-hidden pt-1">
+                        {Array.from({ length: 36 }).map((_, idx) => (
+                            <span key={idx} className={`w-[2px] rounded-full ${idx === 27 ? 'h-5 bg-[#5EF29A]' : idx < 28 ? 'h-3.5 bg-[#5EF29A]' : 'h-3.5 bg-[#E5E7EB]'}`} />
+                        ))}
+                    </div>
                 </div>
-                <div className="bg-white border border-slate-200/80 rounded-2xl p-4 shadow-2xs flex flex-col justify-between gap-2">
+                <div className="bg-white border border-[rgba(13,14,16,0.04)] rounded-3xl p-5 flex flex-col justify-between gap-2">
                     <div className="flex items-center justify-between">
-                        <span className="text-xs font-medium text-slate-500">Recently joined</span>
-                        <div className="w-7 h-7 rounded-full bg-slate-100 flex items-center justify-center text-slate-600">
+                        <span className="text-xs font-medium text-[#8B929A]">Recently joined</span>
+                        <div className="w-7 h-7 rounded-full bg-[#F4F5F7] flex items-center justify-center text-[#0D0E10]">
                             <Calendar size={14} />
                         </div>
                     </div>
                     <div className="flex items-baseline justify-between">
-                        <h3 className="text-2xl font-bold text-slate-900">{newThisMonth.toLocaleString()}</h3>
-                        <span className="text-[11px] text-slate-400">this month</span>
+                        <h3 className="font-display text-2xl font-bold text-[#0D0E10]">{newThisMonth.toLocaleString()}</h3>
+                        <span className="text-[11px] text-[#8B929A]">this month</span>
                     </div>
                 </div>
-                <div className="bg-white border border-slate-200/80 rounded-2xl p-4 shadow-2xs flex flex-col justify-between gap-2">
+                <div className="relative rounded-3xl bg-gradient-to-br from-[#6BF5A3]/85 via-[#8EF8B9]/75 to-[#D4FDE5]/65 backdrop-blur-xl border border-white/60 shadow-[0_12px_32px_rgba(94,242,154,0.18)] p-5 flex flex-col justify-between gap-2">
                     <div className="flex items-center justify-between">
-                        <span className="text-xs font-medium text-slate-500">Active patients</span>
-                        <div className="w-7 h-7 rounded-full bg-emerald-50 flex items-center justify-center text-emerald-600">
+                        <span className="text-xs font-semibold text-[#0D0E10]">Active patients</span>
+                        <div className="w-7 h-7 rounded-full bg-white/50 flex items-center justify-center text-[#0D0E10]">
                             <Activity size={14} />
                         </div>
                     </div>
-                    <h3 className="text-2xl font-bold text-slate-900">{activePatients.toLocaleString()}</h3>
+                    <div className="flex items-baseline gap-2">
+                        <h3 className="font-display text-2xl font-bold text-[#0D0E10]">{activePatients.toLocaleString()}</h3>
+                        <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-white/60 text-[#0D0E10]">
+                            {totalPatients > 0 ? `${Math.round((activePatients / totalPatients) * 100)}% Active` : '0%'}
+                        </span>
+                    </div>
                 </div>
-                <div className="bg-white border border-slate-200/80 rounded-2xl p-4 shadow-2xs flex flex-col justify-between gap-2">
+                <div className="bg-white border border-[rgba(13,14,16,0.04)] rounded-3xl p-5 flex flex-col justify-between gap-2">
                     <div className="flex items-center justify-between">
-                        <span className="text-xs font-medium text-slate-500">Needs review</span>
-                        <div className="w-7 h-7 rounded-full bg-amber-50 flex items-center justify-center text-amber-600">
+                        <span className="text-xs font-medium text-[#8B929A]">Needs review</span>
+                        <div className="w-7 h-7 rounded-full bg-[#F4F5F7] flex items-center justify-center text-[#0D0E10]">
                             <FileText size={14} />
                         </div>
                     </div>
-                    <h3 className="text-2xl font-bold text-slate-900">{patients.filter(p => p.status !== 'Active').length}</h3>
+                    <h3 className="font-display text-2xl font-bold text-[#0D0E10]">{patients.filter(p => p.status !== 'Active').length}</h3>
                 </div>
             </div>
 

@@ -234,7 +234,8 @@ export const Dashboard: React.FC<DashboardProps> = ({ onLogout, userRole }) => {
   const [toast, setToast] = useState<{ show: boolean; message: string }>({ show: false, message: '' });
   const [globalSearch, setGlobalSearch] = useState('');
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
-  const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
+  const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(true);
+  const [showMoreMenu, setShowMoreMenu] = useState(false);
   const [totalPatientsCount, setTotalPatientsCount] = useState<number>(0);
   const [recentPatients, setRecentPatients] = useState<any[]>([]);
 
@@ -783,22 +784,14 @@ export const Dashboard: React.FC<DashboardProps> = ({ onLogout, userRole }) => {
       </aside>
 
       {/* Main Content Area */}
-      <main className={`flex-1 overflow-y-auto overflow-x-hidden ${isSidebarCollapsed ? 'md:ml-0' : 'md:ml-52 lg:ml-60 xl:ml-[240px]'} flex flex-col relative z-10 bg-brand-bg transition-all duration-300`}>
+      <main className={`flex-1 overflow-y-auto overflow-x-hidden ${isSidebarCollapsed ? 'md:ml-0' : 'md:ml-52 lg:ml-60 xl:ml-[240px]'} flex flex-col relative z-10 bg-[#F4F5F7] transition-all duration-300`}>
         {/* Logo stays inline in header when sidebar is collapsed */}
         {/* Header */}
-        <header className="bg-brand-surface border-b border-brand-border px-3.5 sm:px-5 py-2.5 sm:py-3 flex justify-between items-center flex-shrink-0 gap-2 sm:gap-3 transition-all duration-300">
+        <header className="bg-white border border-[rgba(13,14,16,0.04)] rounded-full mx-4 mt-3 px-4 py-2 flex justify-between items-center flex-shrink-0 gap-2 sm:gap-3 transition-all duration-300">
           {isSidebarCollapsed && (
             <div className="hidden md:inline-flex items-center gap-2.5 shrink-0 mr-2">
-              <button
-                type="button"
-                onClick={() => setIsSidebarCollapsed(false)}
-                className="p-1.5 rounded-lg text-slate-600 hover:bg-slate-100"
-                title="Expand sidebar"
-              >
-                <Menu size={18} />
-              </button>
               <img src="/logo.png" alt="Logo" className="w-7 h-7 object-contain" onError={(e) => { (e.target as HTMLImageElement).style.display = 'none'; }} />
-              <span className="text-sm font-bold text-slate-900 tracking-tight">Medcy Health Tech</span>
+              <span className="text-sm font-bold text-[#0D0E10] tracking-tight">Medcy Health Tech</span>
             </div>
           )}
           {/* Top Pill Navigation (Base Design) */}
@@ -815,17 +808,62 @@ export const Dashboard: React.FC<DashboardProps> = ({ onLogout, userRole }) => {
                 <button
                   key={item.path}
                   type="button"
-                  onClick={() => navigate(item.path)}
-                  className={`px-3.5 py-1.5 rounded-full text-xs font-medium transition-all ${
+                  onClick={() => { setShowMoreMenu(false); navigate(item.path); }}
+                  className={`inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full text-xs font-medium transition-all ${
                     active
-                      ? 'bg-white text-slate-900 shadow-sm font-semibold'
-                      : 'text-slate-500 hover:text-slate-800'
+                      ? 'bg-[#0D0E10] text-white font-semibold'
+                      : 'text-[#8B929A] hover:text-[#0D0E10]'
                   }`}
                 >
                   {item.label}
+                  {active && <span className="w-1.5 h-1.5 rounded-full bg-[#5EF29A]" />}
                 </button>
               );
             })}
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => setShowMoreMenu((prev) => !prev)}
+                className={`inline-flex items-center gap-1 px-3.5 py-1.5 rounded-full text-xs font-medium transition-all ${
+                  showMoreMenu ? 'bg-[#0D0E10] text-white font-semibold' : 'text-[#8B929A] hover:text-[#0D0E10]'
+                }`}
+              >
+                More ▾
+              </button>
+              {showMoreMenu && (
+                <div className="absolute left-0 top-11 w-56 bg-white rounded-3xl border border-[rgba(13,14,16,0.06)] shadow-lg p-2 z-50 flex flex-col gap-0.5">
+                  {[
+                    { label: 'Vitals Intake', path: '/dashboard/nurse' },
+                    { label: 'Triage Console', path: '/dashboard/nurse/triage' },
+                    { label: 'Leads Pipeline', path: '/dashboard/leads' },
+                    { label: 'Daily Register', path: '/dashboard/daily-register' },
+                    { label: 'Queue Management', path: '/dashboard/queue' },
+                    { label: 'Follow-Ups Queue', path: '/dashboard/follow-ups' },
+                    { label: 'Pending Files', path: '/dashboard/pending-files' },
+                    { label: 'Rooms & Admissions', path: '/dashboard/rooms' },
+                    { label: 'Doctor Schedules', path: '/dashboard/schedules/view' },
+                    { label: 'Team Management', path: '/dashboard/team' },
+                  ].map((sub) => {
+                    const isSubActive = location.pathname === sub.path;
+                    return (
+                      <button
+                        key={sub.path}
+                        type="button"
+                        onClick={() => { setShowMoreMenu(false); navigate(sub.path); }}
+                        className={`w-full text-left px-3.5 py-2 rounded-2xl text-xs font-medium transition-colors flex items-center justify-between ${
+                          isSubActive
+                            ? 'bg-[#0D0E10] text-white font-semibold'
+                            : 'text-[#0D0E10] hover:bg-[#F4F5F7]'
+                        }`}
+                      >
+                        <span>{sub.label}</span>
+                        {isSubActive && <span className="w-1.5 h-1.5 rounded-full bg-[#5EF29A]" />}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
           </nav>
 
           {/* Left side: Mobile Toggle + Logo + Search Bar */}
@@ -1144,15 +1182,20 @@ export const Dashboard: React.FC<DashboardProps> = ({ onLogout, userRole }) => {
                 onViewAllCarousel={() => navigate(userRole === UserRole.CRO ? '/dashboard/leads' : '/dashboard/appointments')}
                 chartTitle={userRole === UserRole.CRO ? 'Lead Pipeline Activity' : 'Clinic Activity'}
                 chartLegend={['Completed', 'In Progress', 'Attention']}
-                weeklyBars={[
-                  { day: 'Mon', primary: Math.max(2, appointments.length), secondary: 3, alert: 1 },
-                  { day: 'Tue', primary: Math.max(3, leads.length % 10), secondary: 4, alert: 1 },
-                  { day: 'Wed', primary: 5, secondary: 3, alert: 2 },
-                  { day: 'Thu', primary: Math.max(4, upcomingAppointments.length), secondary: 5, alert: 1 },
-                  { day: 'Fri', primary: 4, secondary: 2, alert: 1 },
-                  { day: 'Sat', primary: 3, secondary: 2, alert: 0 },
-                  { day: 'Sun', primary: 1, secondary: 1, alert: 0 },
-                ]}
+                weeklyBars={(['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'] as const).map((dayName, idx) => {
+                  const targetJsDay = (idx + 1) % 7;
+                  const allAppts = [...appointments, ...upcomingAppointments];
+                  const dayAppts = allAppts.filter((a: any) => {
+                    const d = a?.date || a?.appointmentDate || a?.created_at;
+                    return d ? new Date(d).getDay() === targetJsDay : false;
+                  });
+                  return {
+                    day: dayName,
+                    primary: dayAppts.length,
+                    secondary: dayAppts.filter((a: any) => a?.status === 'completed' || a?.status === 'checked_in').length,
+                    alert: dayAppts.filter((a: any) => a?.status === 'cancelled' || a?.status === 'pending').length,
+                  };
+                })}
                 onViewChartDetails={() => navigate(userRole === UserRole.CRO ? '/dashboard/leads' : '/dashboard/appointments')}
                 recentActivity={(appointments.length > 0
                   ? appointments.slice(0, 5).map((a: any, i: number) => ({

@@ -3,27 +3,27 @@
    ========================================================================== */
 
 :root {
-  /* Core Clinical Brand Colors */
-  --color-primary: #0284c7;        /* Medical Sky/Cyan 600 */
-  --color-primary-dark: #0369a1;   /* Deep Blue 700 */
-  --color-accent: #0ea5e9;         /* Sky 500 */
-  --color-accent-soft: #e0f2fe;    /* Sky 100 */
+  /* Core Mint Bento SaaS Brand Colors */
+  --color-primary: #0D0E10;        /* Jet Black */
+  --color-primary-dark: #000000;
+  --color-accent: #5EF29A;         /* Neon Mint */
+  --color-accent-soft: #A8FBC7;    /* Soft Mint */
 
   /* Neutral Backgrounds & Surfaces */
-  --color-bg: #f8fafc;             /* Slate 50 — Crisp, clean clinical backdrop */
-  --color-surface: #ffffff;        /* Pure White */
-  --color-surface-hover: #f1f5f9;  /* Slate 100 */
-  --color-surface-active: #e2e8f0; /* Slate 200 */
+  --color-bg: #F4F5F7;             /* Cool Light Gray */
+  --color-surface: #FFFFFF;        /* Pure White */
+  --color-surface-hover: #F4F5F7;
+  --color-surface-active: #E5E7EB;
 
   /* High-Contrast Typography */
-  --color-text-primary: #0f172a;   /* Slate 900 — Maximum readability */
-  --color-text-secondary: #64748b; /* Slate 500 — Clean secondary info */
-  --color-text-muted: #94a3b8;     /* Slate 400 */
+  --color-text-primary: #0D0E10;   /* Jet Black */
+  --color-text-secondary: #8B929A; /* Muted Slate */
+  --color-text-muted: #8B929A;
 
   /* Borders & Dividers */
-  --color-border: #e2e8f0;         /* Slate 200 — Sharp, subtle card borders */
-  --color-border-hover: #cbd5e1;   /* Slate 300 */
-  --color-hover: #f1f5f9;          /* Slate 100 */
+  --color-border: rgba(13, 14, 16, 0.04);
+  --color-border-hover: rgba(13, 14, 16, 0.1);
+  --color-hover: #F4F5F7;
 
   /* Clinical Status Tokens */
   --color-success: #10b981;        /* Emerald 500 */
@@ -48,7 +48,7 @@
 .bg-brand-surface { 
   background-color: var(--color-surface); 
   border: 1px solid var(--color-border);
-  box-shadow: 0 1px 3px 0 rgba(15, 23, 42, 0.04), 0 1px 2px -1px rgba(15, 23, 42, 0.04);
+  border-radius: 1.5rem;
 }
 
 .text-brand-primary { color: var(--color-primary); }

@@ -1109,9 +1109,15 @@ export const AppointmentsView: React.FC<AppointmentsViewProps> = ({ userRole }) 
                         </button>
                         <button
                             onClick={() => { setBookModalData({ date: new Date(), time: 9 }); setIsBookModalOpen(true); }}
-                            className="flex items-center gap-1.5 bg-brand-primary text-white px-3 py-1.5 rounded-lg text-xs font-bold shadow hover:bg-brand-primaryDark transition-colors">
+                            className="flex items-center gap-1.5 bg-[#0D0E10] text-white px-4 py-2 rounded-full text-xs font-semibold hover:bg-neutral-800 transition-colors">
                             <Plus size={14} strokeWidth={3} /> Book Appointment
                         </button>
+                        <div className="hidden xl:flex items-center gap-3 rounded-3xl bg-gradient-to-br from-[#6BF5A3]/85 via-[#8EF8B9]/75 to-[#D4FDE5]/65 backdrop-blur-xl border border-white/60 shadow-[0_8px_24px_rgba(94,242,154,0.16)] px-4 py-2">
+                            <div>
+                                <p className="font-display text-xs font-bold text-[#0D0E10]">Daily Schedule</p>
+                                <p className="text-[11px] text-[#0D0E10]/75">{appointments.length} Booked • Open Slots</p>
+                            </div>
+                        </div>
                     </div>
                 </div>
 

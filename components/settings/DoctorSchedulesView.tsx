@@ -524,30 +524,30 @@ export const DoctorSchedulesView: React.FC<DoctorSchedulesViewProps> = ({ userRo
                     <div
                       key={day.dateStr}
                       onClick={() => setSelectedDate(day.dateStr)}
-                      className={`cursor-pointer rounded-2xl p-3.5 border transition-all flex flex-col justify-between min-h-[100px] ${
+                      className={`cursor-pointer rounded-3xl p-4 border transition-all flex flex-col justify-between min-h-[104px] ${
                         isSelected
-                          ? 'bg-brand-primary text-white border-brand-primary shadow-md scale-[1.02]'
+                          ? 'bg-gradient-to-br from-[#6BF5A3]/85 via-[#8EF8B9]/75 to-[#D4FDE5]/65 backdrop-blur-xl border-white/60 shadow-[0_12px_32px_rgba(94,242,154,0.18)] text-[#0D0E10]'
                           : day.isLeave
-                          ? 'bg-red-50/50 border-red-200 hover:border-red-300 text-brand-textPrimary'
-                          : 'bg-brand-surface hover:border-brand-primary/40 border-brand-border text-brand-textPrimary'
+                          ? 'bg-red-50/50 border-red-200 hover:border-red-300 text-[#0D0E10]'
+                          : 'bg-white hover:border-[#0D0E10]/20 border-[rgba(13,14,16,0.04)] text-[#0D0E10]'
                       }`}
                     >
                       <div className="flex items-center justify-between">
-                        <span className={`text-[11px] font-bold uppercase tracking-wider ${isSelected ? 'text-white/80' : 'text-brand-textSecondary'}`}>
+                        <span className={`text-[11px] font-bold uppercase tracking-wider ${isSelected ? 'text-[#0D0E10]/80' : 'text-[#8B929A]'}`}>
                           {day.dayName}
                         </span>
                         {day.isToday && (
-                          <span className={`text-[9px] font-extrabold px-1.5 py-0.5 rounded-full ${isSelected ? 'bg-white/20 text-white' : 'bg-brand-primary/10 text-brand-primary'}`}>
+                          <span className={`text-[9px] font-extrabold px-2 py-0.5 rounded-full ${isSelected ? 'bg-white/70 text-[#0D0E10]' : 'bg-[#F4F5F7] text-[#0D0E10]'}`}>
                             Today
                           </span>
                         )}
                       </div>
 
                       <div className="my-1">
-                        <span className={`text-xl font-extrabold ${isSelected ? 'text-white' : 'text-brand-textPrimary'}`}>
+                        <span className="font-display text-xl font-extrabold text-[#0D0E10]">
                           {day.dayNum}
                         </span>
-                        <span className={`text-[11px] ml-1 ${isSelected ? 'text-white/75' : 'text-brand-textSecondary'}`}>
+                        <span className={`text-[11px] ml-1 ${isSelected ? 'text-[#0D0E10]/75' : 'text-[#8B929A]'}`}>
                           {day.monthName}
                         </span>
                       </div>

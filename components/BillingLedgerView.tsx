@@ -253,10 +253,16 @@ export const BillingLedgerView: React.FC = () => {
         const activePatient = selectedPatientId !== 'all'
             ? opPatients.find((p) => p.id === selectedPatientId)
             : undefined;
+        const firstDraft = rows.find((r) => !r.id && r.patient_name);
         const newRow = EMPTY_ROW();
-        if (activePatient) {
+        if (focusedPatientName) {
+            newRow.patient_name = focusedPatientName;
+        } else if (activePatient) {
             newRow.patient_id = activePatient.id;
             newRow.patient_name = activePatient.name;
+        } else if (firstDraft) {
+            newRow.patient_id = firstDraft.patient_id;
+            newRow.patient_name = firstDraft.patient_name;
         }
         setRows((prev) => [...prev, newRow]);
     };
@@ -527,32 +533,37 @@ export const BillingLedgerView: React.FC = () => {
     }, [visibleRows]);
 
     return (
-        <div className="flex flex-col h-full bg-white text-slate-900 p-5 gap-4">
-            {/* Top KPI Strip (Base Design) */}
-            <div className="flex flex-wrap items-center justify-between gap-4 pb-2">
-                <div className="flex flex-wrap items-center gap-8">
-                    <div className="flex items-center gap-3">
-                        <div className="w-10 h-10 rounded-full bg-slate-100 flex items-center justify-center text-slate-600 font-semibold text-sm">
-                            ₹
-                        </div>
-                        <div>
-                            <p className="text-xs text-slate-500">Revenue this month</p>
-                            <div className="flex items-baseline gap-2">
-                                <span className="text-2xl font-bold text-slate-900">₹{totals.grand.toLocaleString()}</span>
-                                <span className="text-xs font-semibold text-emerald-600">+{visibleRows.length} bills</span>
+        <div className="flex flex-col h-full bg-[#F4F5F7] text-[#0D0E10] p-5 gap-4">
+            {/* Top KPI Strip (Mint Bento SaaS) */}
+            <div className="flex flex-wrap items-center justify-between gap-4 pb-1">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 flex-1 max-w-2xl">
+                    <div className="relative rounded-3xl bg-gradient-to-br from-[#6BF5A3]/85 via-[#8EF8B9]/75 to-[#D4FDE5]/65 backdrop-blur-xl border border-white/60 shadow-[0_12px_32px_rgba(94,242,154,0.18)] p-5 flex flex-col justify-between gap-2">
+                        <div className="flex items-center gap-2.5">
+                            <div className="w-8 h-8 rounded-full bg-white/60 flex items-center justify-center text-[#0D0E10] font-semibold text-xs">
+                                ₹
                             </div>
+                            <p className="text-xs font-semibold text-[#0D0E10]">Revenue this month</p>
+                        </div>
+                        <div className="flex items-baseline gap-2">
+                            <span className="font-display text-2xl font-bold text-[#0D0E10]">₹{totals.grand.toLocaleString()}</span>
+                            <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-[#0D0E10] text-white">+{visibleRows.length} bills</span>
                         </div>
                     </div>
-                    <div className="flex items-center gap-3">
-                        <div className="w-10 h-10 rounded-full bg-slate-100 flex items-center justify-center text-slate-600 font-semibold text-sm">
-                            %
-                        </div>
-                        <div>
-                            <p className="text-xs text-slate-500">Payments received</p>
-                            <div className="flex items-baseline gap-2">
-                                <span className="text-2xl font-bold text-slate-900">₹{totals.paid.toLocaleString()}</span>
-                                <span className="text-xs font-semibold text-amber-600">Due: ₹{totals.due.toLocaleString()}</span>
+                    <div className="bg-white rounded-3xl border border-[rgba(13,14,16,0.04)] p-5 flex flex-col justify-between gap-2">
+                        <div className="flex items-center gap-2.5">
+                            <div className="w-8 h-8 rounded-full bg-[#F4F5F7] flex items-center justify-center text-[#0D0E10] font-semibold text-xs">
+                                %
                             </div>
+                            <p className="text-xs font-medium text-[#8B929A]">Payments received</p>
+                        </div>
+                        <div className="flex items-baseline gap-2">
+                            <span className="font-display text-2xl font-bold text-[#0D0E10]">₹{totals.paid.toLocaleString()}</span>
+                            <span className="text-xs font-medium text-[#8B929A]">Due: ₹{totals.due.toLocaleString()}</span>
+                        </div>
+                        <div className="flex items-center gap-[3px] w-full overflow-hidden pt-1">
+                            {Array.from({ length: 36 }).map((_, idx) => (
+                                <span key={idx} className={`w-[2px] rounded-full ${idx === 32 ? 'h-5 bg-[#5EF29A]' : idx < 33 ? 'h-3.5 bg-[#5EF29A]' : 'h-3.5 bg-[#E5E7EB]'}`} />
+                            ))}
                         </div>
                     </div>
                 </div>
@@ -587,7 +598,7 @@ export const BillingLedgerView: React.FC = () => {
                             setRows((prev) => [...prev.filter((r) => r.id || r.tempId?.startsWith('trial-')), EMPTY_ROW()]);
                             setIsLedgerModalOpen(true);
                         }}
-                        className="inline-flex items-center gap-1.5 text-xs font-semibold px-4 py-2 rounded-full bg-blue-600 text-white hover:bg-blue-700 shadow-xs"
+                        className="inline-flex items-center gap-1.5 text-xs font-semibold px-4 py-2 rounded-full bg-neutral-950 text-white hover:bg-neutral-800 shadow-xs"
                     >
                         <Plus className="w-3.5 h-3.5" /> Add New Log Sheet
                     </button>
@@ -611,7 +622,7 @@ export const BillingLedgerView: React.FC = () => {
                             }}
                             className={`pb-2.5 border-b-2 transition-colors ${
                                 active
-                                    ? 'border-blue-600 text-slate-900'
+                                    ? 'border-neutral-950 text-neutral-950'
                                     : 'border-transparent text-slate-400 hover:text-slate-700'
                             }`}
                         >
@@ -805,17 +816,18 @@ export const BillingLedgerView: React.FC = () => {
                 );
             })()}
 
-            {/* Inline Expandable Billing Ledger (expands on Add New Log Sheet, compresses on Save) */}
+            {/* Pop-Out New Billing Modal */}
             {isLedgerModalOpen && (
-                <div className="bg-slate-50 rounded-2xl border border-slate-200 shadow-sm w-full flex flex-col p-4 gap-3">
+                <div className="fixed inset-0 z-50 bg-black/30 backdrop-blur-xs flex items-center justify-center p-4">
+                    <div className="bg-white rounded-3xl border border-[rgba(13,14,16,0.06)] shadow-2xl w-[95vw] max-w-7xl h-[85vh] flex flex-col p-6 gap-4 overflow-hidden">
                         {/* Modal Header */}
-                        <div className="flex flex-wrap items-center justify-between gap-2 bg-white border border-slate-200 rounded-lg px-4 py-2 shadow-sm">
-                            <h2 className="text-sm font-semibold text-slate-900">New Billing</h2>
+                        <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[rgba(13,14,16,0.06)]">
+                            <h2 className="font-display text-base font-bold text-[#0D0E10]">New Billing</h2>
                             <div className="flex items-center gap-2">
                             <div className="flex items-center gap-2">
                                 <button
                                     onClick={addRow}
-                                    className="inline-flex items-center gap-1 text-xs font-medium px-2.5 py-1.5 rounded-md border border-slate-300 bg-white hover:bg-slate-50"
+                                    className="inline-flex items-center gap-1 text-xs font-medium px-3.5 py-2 rounded-full border border-[rgba(13,14,16,0.08)] bg-white hover:bg-[#F4F5F7] text-[#0D0E10]"
                                 >
                                     <Plus className="w-3.5 h-3.5" /> Row
                                 </button>
@@ -827,21 +839,22 @@ export const BillingLedgerView: React.FC = () => {
                                         }
                                     }}
                                     disabled={undoStack.length === 0}
-                                    className="inline-flex items-center gap-1 text-xs font-medium px-2.5 py-1.5 rounded-md border border-slate-300 bg-white hover:bg-slate-50 disabled:opacity-40"
+                                    className="inline-flex items-center gap-1 text-xs font-medium px-3.5 py-2 rounded-full border border-[rgba(13,14,16,0.08)] bg-white hover:bg-[#F4F5F7] text-[#0D0E10] disabled:opacity-40"
                                 >
                                     <RotateCcw className="w-3.5 h-3.5" /> Undo
                                 </button>
                                 <button
                                     onClick={handleSaveAll}
                                     disabled={isSaving}
-                                    className="inline-flex items-center gap-1 text-xs font-medium px-3 py-1.5 rounded-md bg-slate-900 text-white hover:bg-slate-800 disabled:opacity-50"
+                                    className="inline-flex items-center gap-1.5 text-xs font-semibold px-4 py-2 rounded-full bg-[#0D0E10] text-white hover:bg-neutral-800 disabled:opacity-50"
                                 >
                                     <Save className="w-3.5 h-3.5" /> {isSaving ? 'Saving...' : 'Save Ledger'}
                                 </button>
                                 <button
                                     type="button"
                                     onClick={() => setIsLedgerModalOpen(false)}
-                                    className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100"
+                                    className="w-8 h-8 rounded-full flex items-center justify-center bg-red-500 text-white hover:bg-red-600 transition-colors"
+                                    title="Close"
                                 >
                                     <X className="w-4 h-4" />
                                 </button>
@@ -886,6 +899,7 @@ export const BillingLedgerView: React.FC = () => {
                             const idx = rows.indexOf(row);
                             const rowKey = row.id || row.tempId || String(idx);
                             const isSelected = selectedIds.includes(rowKey);
+                            const isReadOnly = Boolean(row.id);
                             return (
                                 <tr key={rowKey} className={`border-b border-slate-100 hover:bg-blue-50/40 ${isSelected ? 'bg-blue-50' : ''}`}>
                                     <td className="p-1.5 border-r border-slate-200 text-center text-slate-400">
@@ -900,27 +914,21 @@ export const BillingLedgerView: React.FC = () => {
                                         />
                                     </td>
                                     <td className="p-0 border-r border-slate-200">
-                                        <select
+                                        <input
+                                            disabled={isReadOnly}
+                                            list="billing-op-patients"
                                             value={row.patient_name}
                                             onChange={(e) => updateCell(idx, 'patient_name', e.target.value)}
-                                            className="w-full px-2 py-1.5 bg-transparent focus:outline-none focus:bg-white focus:ring-1 focus:ring-blue-500"
-                                        >
-                                            <option value="">Select OP Patient...</option>
-                                            {row.patient_name && !opPatients.some((p) => p.name === row.patient_name) && (
-                                                <option value={row.patient_name}>{row.patient_name}</option>
-                                            )}
-                                            {opPatients.map((p) => (
-                                                <option key={p.id} value={p.name}>
-                                                    {p.uhid ? `${p.name} (${p.uhid})` : p.name}
-                                                </option>
-                                            ))}
-                                        </select>
+                                            placeholder="Select or type patient name..."
+                                            className="w-full px-2 py-1.5 bg-transparent focus:outline-none focus:bg-white focus:ring-1 focus:ring-blue-500 disabled:text-slate-600 disabled:cursor-not-allowed"
+                                        />
                                     </td>
                                     <td className="p-0 border-r border-slate-200">
                                         <select
+                                            disabled={isReadOnly}
                                             value={row.service_name}
                                             onChange={(e) => updateCell(idx, 'service_name', e.target.value)}
-                                            className="w-full px-2 py-1.5 bg-transparent focus:outline-none focus:bg-white focus:ring-1 focus:ring-blue-500"
+                                            className="w-full px-2 py-1.5 bg-transparent focus:outline-none focus:bg-white focus:ring-1 focus:ring-blue-500 disabled:text-slate-600 disabled:cursor-not-allowed"
                                         >
                                             <option value="">Select Service / Treatment...</option>
                                             {row.service_name && !catalog.some((c) => c.name === row.service_name) && (
@@ -935,31 +943,34 @@ export const BillingLedgerView: React.FC = () => {
                                     </td>
                                     <td className="p-0 border-r border-slate-200">
                                         <input
+                                            disabled={isReadOnly}
                                             type="number"
                                             min={0}
                                             value={row.unit_price}
                                             onChange={(e) => updateCell(idx, 'unit_price', Number(e.target.value))}
-                                            className="w-full px-2 py-1.5 text-right bg-transparent focus:outline-none focus:bg-white focus:ring-1 focus:ring-blue-500"
+                                            className="w-full px-2 py-1.5 text-right bg-transparent focus:outline-none focus:bg-white focus:ring-1 focus:ring-blue-500 disabled:text-slate-600 disabled:cursor-not-allowed"
                                         />
                                     </td>
                                     <td className="p-0 border-r border-slate-200">
                                         <input
+                                            disabled={isReadOnly}
                                             type="number"
                                             min={0}
                                             max={100}
                                             value={row.discount_pct}
                                             onChange={(e) => updateCell(idx, 'discount_pct', Number(e.target.value))}
-                                            className="w-full px-2 py-1.5 text-right bg-transparent focus:outline-none focus:bg-white focus:ring-1 focus:ring-blue-500"
+                                            className="w-full px-2 py-1.5 text-right bg-transparent focus:outline-none focus:bg-white focus:ring-1 focus:ring-blue-500 disabled:text-slate-600 disabled:cursor-not-allowed"
                                         />
                                     </td>
                                     <td className="p-0 border-r border-slate-200">
                                         <input
+                                            disabled={isReadOnly}
                                             type="number"
                                             min={0}
                                             max={100}
                                             value={row.tax_pct}
                                             onChange={(e) => updateCell(idx, 'tax_pct', Number(e.target.value))}
-                                            className="w-full px-2 py-1.5 text-right bg-transparent focus:outline-none focus:bg-white focus:ring-1 focus:ring-blue-500"
+                                            className="w-full px-2 py-1.5 text-right bg-transparent focus:outline-none focus:bg-white focus:ring-1 focus:ring-blue-500 disabled:text-slate-600 disabled:cursor-not-allowed"
                                         />
                                     </td>
                                     <td className="px-2 py-1.5 border-r border-slate-200 text-right font-semibold text-slate-800 bg-slate-50/60">
@@ -967,9 +978,10 @@ export const BillingLedgerView: React.FC = () => {
                                     </td>
                                     <td className="p-0 border-r border-slate-200">
                                         <select
+                                            disabled={isReadOnly}
                                             value={row.status}
                                             onChange={(e) => updateCell(idx, 'status', e.target.value)}
-                                            className="w-full px-1.5 py-1.5 bg-transparent focus:outline-none"
+                                            className="w-full px-1.5 py-1.5 bg-transparent focus:outline-none disabled:text-slate-600 disabled:cursor-not-allowed"
                                         >
                                             <option value="unpaid">Unpaid</option>
                                             <option value="partial">Partial</option>
@@ -979,9 +991,10 @@ export const BillingLedgerView: React.FC = () => {
                                     </td>
                                     <td className="p-0 border-r border-slate-200">
                                         <select
+                                            disabled={isReadOnly}
                                             value={row.payment_mode || ''}
                                             onChange={(e) => updateCell(idx, 'payment_mode', e.target.value)}
-                                            className="w-full px-1.5 py-1.5 bg-transparent focus:outline-none"
+                                            className="w-full px-1.5 py-1.5 bg-transparent focus:outline-none disabled:text-slate-600 disabled:cursor-not-allowed"
                                         >
                                             <option value="">--</option>
                                             <option value="cash">Cash</option>
@@ -992,9 +1005,11 @@ export const BillingLedgerView: React.FC = () => {
                                         </select>
                                     </td>
                                     <td className="p-1 text-center">
-                                        <button onClick={() => deleteRow(idx)} className="text-slate-400 hover:text-red-600 p-1">
-                                            <Trash2 className="w-3.5 h-3.5" />
-                                        </button>
+                                        {!isReadOnly && (
+                                            <button onClick={() => deleteRow(idx)} className="text-slate-400 hover:text-red-600 p-1">
+                                                <Trash2 className="w-3.5 h-3.5" />
+                                            </button>
+                                        )}
                                     </td>
                                 </tr>
                             );
@@ -1003,39 +1018,6 @@ export const BillingLedgerView: React.FC = () => {
                 </table>
             </div>
 
-            {/* Pagination Footer */}
-            {(() => {
-                const totalFiltered = visibleRows.filter((r) => r.patient_name || r.service_name).length;
-                const totalPages = Math.max(1, Math.ceil(totalFiltered / pageSize));
-                const startIdx = totalFiltered === 0 ? 0 : (currentPage - 1) * pageSize + 1;
-                const endIdx = Math.min(totalFiltered, currentPage * pageSize);
-                return (
-                    <div className="flex items-center justify-between text-xs text-slate-500 pt-2 border-t border-slate-100">
-                        <span>Showing {startIdx} to {endIdx} of {totalFiltered} results</span>
-                        <div className="flex items-center gap-2">
-                            <button
-                                type="button"
-                                onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-                                disabled={currentPage <= 1}
-                                className="px-3 py-1 rounded-md border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-40"
-                            >
-                                Previous
-                            </button>
-                            <span className="font-medium text-slate-700">Page {currentPage} of {totalPages}</span>
-                            <button
-                                type="button"
-                                onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
-                                disabled={currentPage >= totalPages}
-                                className="px-3 py-1 rounded-md border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-40"
-                            >
-                                Next
-                            </button>
-                        </div>
-                    </div>
-                );
-            })()}
-
-            {/* Summary Strip */}
             <div className="flex items-center justify-between text-xs bg-white border border-slate-200 rounded-lg px-4 py-2">
                 <span className="text-slate-500">{rows.length} row(s) | Tip: Paste tab-separated rows directly from Excel</span>
                 <div className="flex items-center gap-6 font-medium">
@@ -1044,6 +1026,7 @@ export const BillingLedgerView: React.FC = () => {
                     <span>Balance Due: <strong className="text-amber-700">{totals.due.toFixed(2)}</strong></span>
                 </div>
             </div>
+                    </div>
                 </div>
             )}
 

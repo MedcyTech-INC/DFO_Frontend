@@ -331,13 +331,13 @@ export const QueueManagementView: React.FC = () => {
           </div>
 
           {/* Column 2: Waiting Inside */}
-          <div className="flex-1 flex flex-col bg-brand-primary/5 rounded-2xl border border-brand-primary/10 overflow-hidden shadow-sm ring-1 ring-brand-primary/5">
-            <div className="p-4 bg-white/60 border-b border-brand-primary/10 flex items-center justify-between backdrop-blur-md">
-              <h3 className="font-extrabold text-brand-primary flex items-center gap-2 text-[15px]">
+          <div className="flex-1 flex flex-col bg-white rounded-3xl border border-[rgba(13,14,16,0.04)] overflow-hidden">
+            <div className="p-4 bg-gradient-to-r from-[#6BF5A3]/85 via-[#8EF8B9]/75 to-[#D4FDE5]/65 backdrop-blur-xl border-b border-white/60 flex items-center justify-between">
+              <h3 className="font-display font-bold text-[#0D0E10] flex items-center gap-2 text-[15px]">
                 <Users size={18} />
                 Waiting Inside
               </h3>
-              <span className="bg-brand-primary text-white px-2.5 py-0.5 rounded-full text-[11px] font-bold shadow-sm">
+              <span className="bg-[#0D0E10] text-white px-2.5 py-0.5 rounded-full text-[11px] font-bold">
                 {waiting.length}
               </span>
             </div>

@@ -11,6 +11,8 @@ export const NurseDashboard: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [savingVitals, setSavingVitals] = useState(false);
   const [activeTab, setActiveTab] = useState<'vitals' | 'allergies' | 'history'>('vitals');
+  const [patientSearch, setPatientSearch] = useState('');
+  const [patientResults, setPatientResults] = useState<any[]>([]);
 
   // Vitals State
   const [systolic, setSystolic] = useState('');
@@ -147,6 +149,21 @@ export const NurseDashboard: React.FC = () => {
       console.log('Metrics not available for this ID:', err);
     }
   };
+
+  useEffect(() => {
+    const q = patientSearch.trim();
+    if (!q) {
+      setPatientResults([]);
+      return;
+    }
+    const timer = setTimeout(() => {
+      api.getPatients({ search: q, limit: 8 }).then((res: any) => {
+        const list = res?.data?.patients || res?.patients || res?.data || [];
+        setPatientResults(Array.isArray(list) ? list : []);
+      }).catch(() => setPatientResults([]));
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [patientSearch]);
 
   const handleSelectPatient = (appt: any) => {
     const pId = appt.patientId || appt.patient_id;
@@ -405,6 +422,41 @@ export const NurseDashboard: React.FC = () => {
              <span className="bg-brand-primary/10 text-brand-primary text-xs font-bold px-2 py-0.5 rounded-md">
                {appointments.length} Patients
              </span>
+          </div>
+
+          {/* Direct Patient Search (Record Vitals Without Check-In) */}
+          <div className="p-2.5 border-b border-brand-border bg-white">
+            <input
+              type="text"
+              value={patientSearch}
+              onChange={(e) => setPatientSearch(e.target.value)}
+              placeholder="Search any patient by name or phone..."
+              className="w-full bg-[#F4F5F7] rounded-full px-3.5 py-2 text-xs text-[#0D0E10] placeholder:text-[#8B929A] focus:outline-none focus:ring-1 focus:ring-[#0D0E10]/20"
+            />
+            {patientResults.length > 0 && (
+              <div className="mt-2 max-h-44 overflow-y-auto divide-y divide-slate-100 border border-[rgba(13,14,16,0.06)] rounded-2xl bg-white">
+                {patientResults.map((p: any) => (
+                  <button
+                    key={p.id}
+                    type="button"
+                    onClick={() => {
+                      handleSelectPatient({
+                        id: `direct-${p.id}`,
+                        patientId: p.id,
+                        patientName: p.name || p.full_name || 'Patient',
+                        phone: p.phone || p.mobile,
+                      });
+                      setPatientSearch('');
+                      setPatientResults([]);
+                    }}
+                    className="w-full text-left px-3 py-2 text-xs hover:bg-[#F4F5F7] flex items-center justify-between"
+                  >
+                    <span className="font-semibold text-[#0D0E10] truncate">{p.name || p.full_name}</span>
+                    <span className="text-[11px] text-[#8B929A] ml-2 shrink-0">{p.phone || p.mobile || ''}</span>
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
           
           <div className="flex-1 overflow-y-auto custom-scrollbar">
