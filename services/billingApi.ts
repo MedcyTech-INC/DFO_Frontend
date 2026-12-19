@@ -34,6 +34,12 @@ export interface CatalogItem {
     category: string;
     default_price: number;
     tax_pct: number;
+    item_kind?: 'PACKAGE' | 'TREATMENT' | 'ADDON';
+    service_type?: string;
+    service_name?: string;
+    service_cost?: number;
+    max_discount_pct?: number;
+    is_billable?: boolean;
 }
 
 function getHeaders(): HeadersInit {
@@ -45,10 +51,11 @@ function getHeaders(): HeadersInit {
 }
 
 export const billingApi = {
-    async getLedger(filters?: { status?: string; search?: string }): Promise<{ success: boolean; data: BillingRow[]; error?: string }> {
+    async getLedger(filters?: { status?: string; search?: string; scope?: 'org' | 'branch' }): Promise<{ success: boolean; data: BillingRow[]; error?: string }> {
         const params = new URLSearchParams();
         if (filters?.status && filters.status !== 'all') params.set('status', filters.status);
         if (filters?.search) params.set('search', filters.search);
+        if (filters?.scope) params.set('scope', filters.scope);
         const res = await fetch(`${API_BASE}/api/v1/clinics/billing/ledger?${params.toString()}`, {
             headers: getHeaders(),
         });
@@ -77,9 +84,59 @@ export const billingApi = {
         return res.json();
     },
 
-    async getCatalog(search?: string): Promise<{ success: boolean; data: CatalogItem[] }> {
-        const params = search ? `?search=${encodeURIComponent(search)}` : '';
-        const res = await fetch(`${API_BASE}/api/v1/clinics/billing/catalog${params}`, {
+    async getCatalog(filters?: string | { item_kind?: string; service_type?: string; search?: string }): Promise<{ success: boolean; data: CatalogItem[] }> {
+        const params = new URLSearchParams();
+        if (typeof filters === 'string') {
+            if (filters) params.set('search', filters);
+        } else if (filters) {
+            if (filters.item_kind) params.set('item_kind', filters.item_kind);
+            if (filters.service_type) params.set('service_type', filters.service_type);
+            if (filters.search) params.set('search', filters.search);
+        }
+        const qs = params.toString();
+        const res = await fetch(`${API_BASE}/api/v1/clinics/billing/catalog${qs ? `?${qs}` : ''}`, {
+            headers: getHeaders(),
+        });
+        return res.json();
+    },
+
+    async upsertCatalogItem(item: {
+        id?: string;
+        item_kind: 'PACKAGE' | 'TREATMENT' | 'ADDON';
+        service_type: string;
+        service_name: string;
+        service_cost: number;
+        max_discount_pct?: number;
+        tax_pct?: number;
+        is_billable?: boolean;
+    }): Promise<{ success: boolean; data?: CatalogItem; error?: string }> {
+        const res = await fetch(`${API_BASE}/api/v1/clinics/billing/catalog`, {
+            method: 'POST',
+            headers: getHeaders(),
+            body: JSON.stringify(item),
+        });
+        return res.json();
+    },
+
+    async bulkUpsertCatalog(items: Array<{
+        item_kind: 'PACKAGE' | 'TREATMENT' | 'ADDON';
+        service_type: string;
+        service_name: string;
+        service_cost: number;
+        max_discount_pct?: number;
+        tax_pct?: number;
+    }>): Promise<{ success: boolean; inserted?: number; error?: string }> {
+        const res = await fetch(`${API_BASE}/api/v1/clinics/billing/catalog/bulk`, {
+            method: 'POST',
+            headers: getHeaders(),
+            body: JSON.stringify({ items }),
+        });
+        return res.json();
+    },
+
+    async deactivateCatalogItem(id: string): Promise<{ success: boolean; error?: string }> {
+        const res = await fetch(`${API_BASE}/api/v1/clinics/billing/catalog/${id}`, {
+            method: 'DELETE',
             headers: getHeaders(),
         });
         return res.json();

@@ -640,7 +640,16 @@ export const api = {
 
     createPatientTreatment: async (
         patientId: string,
-        data: { treatment_name: string; description?: string; status?: string; cost?: number; parent_treatment_id?: string }
+        data: {
+            treatment_name?: string;
+            service_catalog_id?: string;
+            service_type?: string;
+            is_package_included?: boolean;
+            description?: string;
+            status?: string;
+            cost?: number;
+            parent_treatment_id?: string;
+        }
     ) => {
         return fetchJson<any>(`${API_BASE_URL}/api/v1/clinics/patients/${patientId}/treatments`, {
             method: 'POST',

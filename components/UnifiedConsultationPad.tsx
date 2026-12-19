@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { FileText, Pill, Plus, Trash2, Minus, Save, Loader2, Stethoscope, Activity, AlertCircle, Calendar } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { api } from '../services/api';
+import { OrderTreatmentModal } from './OrderTreatmentModal';
 
 // ── Types ──────────────────────────────────────────────────────────────────────
 
@@ -82,6 +83,21 @@ export const UnifiedConsultationPad: React.FC<UnifiedConsultationPadProps> = ({
     const [medications, setMedications] = useState<MedicationItem[]>([emptyMedication()]);
     const [followUpDate, setFollowUpDate] = useState('');
     const [followUpReason, setFollowUpReason] = useState('');
+    const [isOrderTreatmentOpen, setIsOrderTreatmentOpen] = useState(false);
+    const [patientTreatments, setPatientTreatments] = useState<any[]>([]);
+
+    const loadPatientTreatments = useCallback(() => {
+        if (!patientId) return;
+        api.getPatientTreatments(patientId)
+            .then((res) => {
+                if (res?.success && Array.isArray(res.data)) setPatientTreatments(res.data);
+            })
+            .catch(() => {});
+    }, [patientId]);
+
+    useEffect(() => {
+        loadPatientTreatments();
+    }, [loadPatientTreatments]);
     const [isSaving, setIsSaving] = useState(false);
     const [draftRestored, setDraftRestored] = useState(false);
 
@@ -504,26 +520,45 @@ export const UnifiedConsultationPad: React.FC<UnifiedConsultationPadProps> = ({
                         ? '📋 Notes and prescriptions will be saved together & a PDF will be generated'
                         : '📝 Only clinical notes will be saved (medications require doctor access)'}
                 </p>
-                <button
-                    onClick={handleCompleteConsultation}
-                    disabled={isSaving}
-                    className={`px-6 py-3 rounded-xl font-bold text-sm text-white transition-all flex items-center gap-2 shadow-lg active:scale-[0.97] ${
-                        isSaving
-                            ? 'bg-gray-400 cursor-not-allowed'
-                            : 'bg-brand-primary hover:bg-brand-secondary shadow-brand-primary/20 hover:shadow-brand-primary/30'
-                    }`}
-                >
-                    {isSaving ? (
-                        <>
-                            <Loader2 size={16} className="animate-spin" /> Saving...
-                        </>
-                    ) : (
-                        <>
-                            <Save size={16} /> Complete & Save Consultation
-                        </>
+                <div className="flex items-center gap-3">
+                    {canPrescribe && (
+                        <button
+                            type="button"
+                            onClick={() => setIsOrderTreatmentOpen(true)}
+                            className="px-4 py-3 rounded-xl font-bold text-xs text-brand-primary bg-sky-50 hover:bg-sky-100 border border-sky-200 transition-all flex items-center gap-1.5 cursor-pointer"
+                        >
+                            <Plus size={15} /> Order Package / Treatment / Add-On
+                        </button>
                     )}
-                </button>
+                    <button
+                        onClick={handleCompleteConsultation}
+                        disabled={isSaving}
+                        className={`px-6 py-3 rounded-xl font-bold text-sm text-white transition-all flex items-center gap-2 shadow-lg active:scale-[0.97] ${
+                            isSaving
+                                ? 'bg-gray-400 cursor-not-allowed'
+                                : 'bg-brand-primary hover:bg-brand-secondary shadow-brand-primary/20 hover:shadow-brand-primary/30'
+                        }`}
+                    >
+                        {isSaving ? (
+                            <>
+                                <Loader2 size={16} className="animate-spin" /> Saving...
+                            </>
+                        ) : (
+                            <>
+                                <Save size={16} /> Complete & Save Consultation
+                            </>
+                        )}
+                    </button>
+                </div>
             </div>
+
+            <OrderTreatmentModal
+                isOpen={isOrderTreatmentOpen}
+                onClose={() => setIsOrderTreatmentOpen(false)}
+                patientId={patientId}
+                existingTreatments={patientTreatments}
+                onCreated={loadPatientTreatments}
+            />
 
             {/* ═══════════════════ PAST HISTORY ═══════════════════ */}
             {historyNotes.length > 0 && (

@@ -20,6 +20,7 @@ import AbhaIntegrationWidget from './AbhaIntegrationWidget';
 import { IvfCaseSheetSuite } from './specialties/ivf/IvfCaseSheetSuite';
 import { PatientFollowUps } from './PatientFollowUps';
 import { PatientClinicalSheet } from './PatientClinicalSheet';
+import { OrderTreatmentModal } from './OrderTreatmentModal';
 import { billingApi, BillingRow } from '../services/billingApi';
 import { getOriginalPatientId } from '../utils/patientIdUtils';
 
@@ -66,6 +67,7 @@ export const PatientProfile: React.FC<PatientProfileProps> = ({ patient: initial
     // Vitals Modal & History State
     const [showVitalsHistory, setShowVitalsHistory] = useState(false);
     const [isVitalsModalOpen, setIsVitalsModalOpen] = useState(false);
+    const [isOrderTreatmentOpen, setIsOrderTreatmentOpen] = useState(false);
     const [vitalType, setVitalType] = useState('Blood Pressure');
     const [vitalValue, setVitalValue] = useState('');
     const [vitalUnit, setVitalUnit] = useState('mmHg');
@@ -904,6 +906,44 @@ export const PatientProfile: React.FC<PatientProfileProps> = ({ patient: initial
                                                 patient={patient}
                                                 dashboardData={dashboardData}
                                                 onSaved={onPatientUpdate}
+                                            />
+
+                                            {/* Ongoing Treatments & Packages (Order + Complete w/ Cascade Toast) */}
+                                            <div className="space-y-2">
+                                                {(() => {
+                                                    const r = String(userRole || '').toLowerCase();
+                                                    const canEditTreatments = r === 'doctor' || r.includes('nurse') || r.includes('lab');
+                                                    return (
+                                                        <>
+                                                            {canEditTreatments && (
+                                                                <div className="flex justify-end">
+                                                                    <button
+                                                                        type="button"
+                                                                        onClick={() => setIsOrderTreatmentOpen(true)}
+                                                                        className="px-3.5 py-2 rounded-xl bg-brand-primary hover:bg-sky-700 text-white text-xs font-bold flex items-center gap-1.5 shadow-xs cursor-pointer"
+                                                                    >
+                                                                        <Plus size={14} /> Order Package / Treatment / Add-On
+                                                                    </button>
+                                                                </div>
+                                                            )}
+                                                            <TreatmentsWidget
+                                                                treatments={dashboardData?.ongoingTreatments}
+                                                                patientId={patient.id}
+                                                                canEdit={canEditTreatments}
+                                                                onTreatmentUpdated={fetchDashboardMetrics}
+                                                            />
+                                                        </>
+                                                    );
+                                                })()}
+                                            </div>
+
+                                            <OrderTreatmentModal
+                                                isOpen={isOrderTreatmentOpen}
+                                                onClose={() => setIsOrderTreatmentOpen(false)}
+                                                patientId={patient.id}
+                                                patientName={patient.name}
+                                                existingTreatments={dashboardData?.ongoingTreatments || []}
+                                                onCreated={fetchDashboardMetrics}
                                             />
 
                                         </div>

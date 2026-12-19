@@ -7,6 +7,7 @@ import {
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { api } from '../../../services/api';
+import { OrderTreatmentModal } from '../../OrderTreatmentModal';
 
 // ─── Types ───────────────────────────────────────────────────
 interface ObstetricRow {
@@ -71,6 +72,8 @@ export const IvfCaseSheetSuite: React.FC<IvfCaseSheetSuiteProps> = ({
   const [femMaritalLife, setFemMaritalLife] = useState('');
   const [ageOfMenarche, setAgeOfMenarche] = useState('');
   const [periods, setPeriods] = useState('');
+  const [isAddOnModalOpen, setIsAddOnModalOpen] = useState(false);
+  const [ivfTreatments, setIvfTreatments] = useState<any[]>([]);
   const [lmp, setLmp] = useState('');
   const [flow, setFlow] = useState('');
   const [dysmenorrhoea, setDysmenorrhoea] = useState('');
@@ -1855,18 +1858,52 @@ export const IvfCaseSheetSuite: React.FC<IvfCaseSheetSuiteProps> = ({
             <span>Print Case Sheet</span>
           </button>
           {!isReadOnly && (
-            <button
-              type="button"
-              onClick={handleSave}
-              disabled={isSaving}
-              className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs hover:shadow transition-all disabled:opacity-50 active:scale-95"
-            >
-              {isSaving ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />}
-              <span>{isSaving ? 'Saving...' : 'Save Case Sheet'}</span>
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={() => {
+                  api.getPatientTreatments(patientId)
+                    .then((res) => {
+                      if (res?.success && Array.isArray(res.data)) setIvfTreatments(res.data);
+                    })
+                    .catch(() => {});
+                  setIsAddOnModalOpen(true);
+                }}
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-sky-50 hover:bg-sky-100 text-sky-700 border border-sky-200 transition-all active:scale-95 cursor-pointer"
+                title="Order IVF Package or Cycle Add-On"
+              >
+                <Plus size={14} />
+                <span>Add Cycle Add-On</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleSave}
+                disabled={isSaving}
+                className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs hover:shadow transition-all disabled:opacity-50 active:scale-95"
+              >
+                {isSaving ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />}
+                <span>{isSaving ? 'Saving...' : 'Save Case Sheet'}</span>
+              </button>
+            </>
           )}
         </div>
       </div>
+
+      <OrderTreatmentModal
+        isOpen={isAddOnModalOpen}
+        onClose={() => setIsAddOnModalOpen(false)}
+        patientId={patientId}
+        patientName={patientName || femName}
+        existingTreatments={ivfTreatments}
+        defaultParentId={
+          ivfTreatments.find(
+            (t: any) =>
+              t &&
+              !t.parent_treatment_id &&
+              (t.status === 'PLANNED' || t.status === 'IN_PROGRESS'),
+          )?.id || ''
+        }
+      />
 
       {/* ─── Bottom Tabs Ribbon: Scrollable with No Ugly Scrollbar ─── */}
       <div className="bg-slate-50 border-b border-slate-200 px-2 py-1.5 flex items-center gap-1 flex-shrink-0 print:hidden relative">
