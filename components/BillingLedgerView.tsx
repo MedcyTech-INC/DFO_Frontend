@@ -40,6 +40,7 @@ function computeTotal(row: BillingRow): number {
 export const BillingLedgerView: React.FC = () => {
     const [isLedgerModalOpen, setIsLedgerModalOpen] = useState(false);
     const [isNewSheetOnly, setIsNewSheetOnly] = useState(false);
+    const [focusedPatientName, setFocusedPatientName] = useState<string | null>(null);
     const [rows, setRows] = useState<BillingRow[]>([EMPTY_ROW()]);
     const [undoStack, setUndoStack] = useState<BillingRow[][]>([]);
     const [deletedIds, setDeletedIds] = useState<string[]>([]);
@@ -51,6 +52,10 @@ export const BillingLedgerView: React.FC = () => {
     const pageSize = 20;
     const [selectedPatientId, setSelectedPatientId] = useState<string>('all');
     const [patientSearch, setPatientSearch] = useState<string>('');
+
+    useEffect(() => {
+        setCurrentPage(1);
+    }, [patientSearch, selectedPatientId, statusFilter, modeFilter, categoryFilter]);
     const [showPatientDropdown, setShowPatientDropdown] = useState<boolean>(false);
     const [catalog, setCatalog] = useState<CatalogItem[]>([]);
     const [opPatients, setOpPatients] = useState<{ id: string; name: string; uhid?: string }[]>([]);
@@ -335,14 +340,16 @@ export const BillingLedgerView: React.FC = () => {
                 const imported: BillingRow[] = data.map((r: any) => {
                     const row: BillingRow = {
                         ...EMPTY_ROW(),
-                        patient_name: String(r.Patient || r.patient_name || r['Patient Name'] || '').trim(),
-                        service_name: String(r.Service || r.service_name || r['Service / Item'] || '').trim(),
+                        invoice_number: String(r['BILL ID'] || r.Invoice || r.invoice_number || '').replace(/^#/, '').trim() || undefined,
+                        patient_name: String(r['PATIENT NAME'] || r.Patient || r.patient_name || '').trim(),
+                        service_name: String(r['SERVICE / TREATMENT'] || r.Service || r.service_name || r['Service / Item'] || 'OP Billing').trim(),
+                        category: String(r.CATEGORY || r.Category || r.category || 'General').trim(),
                         quantity: Number(r.Qty || r.quantity || 1),
-                        unit_price: Number(r['Unit Price'] || r.Price || r.unit_price || 0),
+                        unit_price: Number(r['TOTAL AMOUNT'] || r['Unit Price'] || r.Price || r.unit_price || 0),
                         discount_pct: Number(r['Discount %'] || r['Disc %'] || r.discount_pct || 0),
                         tax_pct: Number(r['Tax %'] || r.tax_pct || 0),
-                        status: (String(r.Status || r.status || 'unpaid').toLowerCase() as any) || 'unpaid',
-                        payment_mode: (String(r.Mode || r.payment_mode || '').toLowerCase() as any) || '',
+                        status: (String(r.STATUS || r.Status || r.status || 'paid').toLowerCase() as any) || 'paid',
+                        payment_mode: (String(r['PAYMENT MODE'] || r.Mode || r.payment_mode || '').toLowerCase() as any) || '',
                     };
                     row.line_total = computeTotal(row);
                     return row;
@@ -484,17 +491,27 @@ export const BillingLedgerView: React.FC = () => {
 
     const visibleRows = useMemo(() => {
         const activePatient = selectedPatientId !== 'all' ? opPatients.find((p) => p.id === selectedPatientId) : undefined;
+        const q = patientSearch.trim().toLowerCase().replace(/\s*\([^)]*\)\s*$/, '').trim();
         return rows.filter((r) => {
             if (!r.patient_name && !r.service_name) return true;
-            if (activePatient && r.patient_id !== selectedPatientId && r.patient_name.toLowerCase() !== activePatient.name.toLowerCase()) {
-                return false;
+            if (activePatient) {
+                const matchesPatient =
+                    r.patient_id === selectedPatientId ||
+                    r.patient_name.toLowerCase() === activePatient.name.toLowerCase();
+                if (!matchesPatient) return false;
+            } else if (q) {
+                const matchesText =
+                    r.patient_name.toLowerCase().includes(q) ||
+                    (r.invoice_number || '').toLowerCase().includes(q) ||
+                    r.service_name.toLowerCase().includes(q);
+                if (!matchesText) return false;
             }
             if (statusFilter !== 'all' && r.status !== statusFilter) return false;
-            if (modeFilter !== 'all' && (r.payment_mode || '') !== modeFilter) return false;
+            if (modeFilter !== 'all' && (r.payment_mode || '').toLowerCase() !== modeFilter.toLowerCase()) return false;
             if (categoryFilter !== 'all' && (r.category || 'General').toLowerCase() !== categoryFilter.toLowerCase()) return false;
             return true;
         });
-    }, [rows, selectedPatientId, opPatients, statusFilter, modeFilter, categoryFilter]);
+    }, [rows, selectedPatientId, patientSearch, opPatients, statusFilter, modeFilter, categoryFilter]);
 
     const totals = useMemo(() => {
         return visibleRows.reduce(
@@ -566,6 +583,7 @@ export const BillingLedgerView: React.FC = () => {
                         type="button"
                         onClick={() => {
                             setIsNewSheetOnly(true);
+                            setFocusedPatientName(null);
                             setRows((prev) => [...prev.filter((r) => r.id || r.tempId?.startsWith('trial-')), EMPTY_ROW()]);
                             setIsLedgerModalOpen(true);
                         }}
@@ -722,6 +740,7 @@ export const BillingLedgerView: React.FC = () => {
                                         key={row.id || row.tempId || i}
                                         onClick={() => {
                                             setIsNewSheetOnly(false);
+                                            setFocusedPatientName(row.patient_name || null);
                                             setIsLedgerModalOpen(true);
                                         }}
                                         className="hover:bg-slate-50/80 cursor-pointer"
@@ -860,6 +879,8 @@ export const BillingLedgerView: React.FC = () => {
                     <tbody>
                         {(isNewSheetOnly
                             ? visibleRows.filter((r) => !r.id && !r.tempId?.startsWith('trial-'))
+                            : focusedPatientName
+                            ? visibleRows.filter((r) => r.patient_name.toLowerCase() === focusedPatientName.toLowerCase())
                             : visibleRows
                         ).map((row) => {
                             const idx = rows.indexOf(row);
@@ -885,6 +906,9 @@ export const BillingLedgerView: React.FC = () => {
                                             className="w-full px-2 py-1.5 bg-transparent focus:outline-none focus:bg-white focus:ring-1 focus:ring-blue-500"
                                         >
                                             <option value="">Select OP Patient...</option>
+                                            {row.patient_name && !opPatients.some((p) => p.name === row.patient_name) && (
+                                                <option value={row.patient_name}>{row.patient_name}</option>
+                                            )}
                                             {opPatients.map((p) => (
                                                 <option key={p.id} value={p.name}>
                                                     {p.uhid ? `${p.name} (${p.uhid})` : p.name}
@@ -899,6 +923,9 @@ export const BillingLedgerView: React.FC = () => {
                                             className="w-full px-2 py-1.5 bg-transparent focus:outline-none focus:bg-white focus:ring-1 focus:ring-blue-500"
                                         >
                                             <option value="">Select Service / Treatment...</option>
+                                            {row.service_name && !catalog.some((c) => c.name === row.service_name) && (
+                                                <option value={row.service_name}>{row.service_name}</option>
+                                            )}
                                             {catalog.map((c) => (
                                                 <option key={c.id} value={c.name}>
                                                     {c.name} ({c.default_price})
