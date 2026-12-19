@@ -596,9 +596,11 @@ export const PatientProfile: React.FC<PatientProfileProps> = ({ patient: initial
 
     const tabs = [
         { id: 'overview', label: 'Overview', shortLabel: 'Info' },
-        ...(isIvfClinic ? [{ id: 'ivf', label: 'IVF Case Sheet', shortLabel: 'IVF' }] : []),
+        // IVF Case Sheet hidden from UI
+        // ...(isIvfClinic ? [{ id: 'ivf', label: 'IVF Case Sheet', shortLabel: 'IVF' }] : []),
         { id: 'timeline', label: 'Timeline', shortLabel: 'Timeline' },
-        { id: 'consultation', label: 'Consultation Notes', shortLabel: 'Notes' },
+        // Consultation Notes hidden from UI
+        // { id: 'consultation', label: 'Consultation Notes', shortLabel: 'Notes' },
         { id: 'appointments', label: 'Appointments', shortLabel: 'Appts' },
         { id: 'followups', label: 'Follow-Ups', shortLabel: 'Follow-Ups' },
         { id: 'documents', label: 'Documents', shortLabel: 'Docs' },

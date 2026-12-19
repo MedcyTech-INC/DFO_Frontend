@@ -597,34 +597,8 @@ export const Dashboard: React.FC<DashboardProps> = ({ onLogout, userRole }) => {
               active={location.pathname === '/dashboard/patients'}
               onClick={() => navigate('/dashboard/patients')}
             />
-            {userRole === UserRole.NURSE && (
-              <>
-                <NavItem
-                  icon={<MessageSquare size={20} />}
-                  label="Triage Console"
-                  active={location.pathname === '/dashboard/nurse/triage'}
-                  onClick={() => navigate('/dashboard/nurse/triage')}
-                />
-                {/* Lobby Roster has been merged into the new unified Queue Management Board
-                  <NavItem
-                    icon={<Users size={20} />}
-                    label="Lobby Roster"
-                    active={location.pathname === '/dashboard/nurse/lobby'}
-                    onClick={() => navigate('/dashboard/nurse/lobby')}
-                  />
-                  */}
-              </>
-            )}
-            {userRole !== UserRole.FRONT_DESK && (
-              <RequireTier minTier={3} userRole={userRole}>
-                <NavItem
-                  icon={<Users size={20} />}
-                  label="Leads Pipeline"
-                  active={location.pathname === '/dashboard/leads'}
-                  onClick={() => { setLeadsFilter('All'); navigate('/dashboard/leads'); }}
-                />
-              </RequireTier>
-            )}
+            {/* Triage Console hidden from UI */}
+            {/* Leads Pipeline hidden from UI */}
             <RequireTier minTier={3} userRole={userRole}>
               <NavItem
                 icon={<FileText size={20} />}
@@ -659,12 +633,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ onLogout, userRole }) => {
               onClick={() => navigate('/dashboard/pending-files')}
             />
 
-            <NavItem
-              icon={<Bed size={20} />}
-              label="Rooms & Admissions"
-              active={location.pathname === '/dashboard/rooms'}
-              onClick={() => navigate('/dashboard/rooms')}
-            />
+            {/* Rooms & Admissions hidden from UI */}
             <NavItem
               icon={<Clock size={20} />}
               label="Doctor Schedules"
@@ -713,32 +682,11 @@ export const Dashboard: React.FC<DashboardProps> = ({ onLogout, userRole }) => {
                 </>
               </RequireTier>
 
-              <RequireTier minTier={3} userRole={userRole}>
-                <NavItem
-                  icon={<Clock size={20} />}
-                  label="Audit Logs"
-                  active={location.pathname === '/dashboard/audit-logs'}
-                  onClick={() => navigate('/dashboard/audit-logs')}
-                />
-              </RequireTier>
+              {/* Audit Logs hidden from UI */}
             </div>
           )}
 
-          {/* Specialty Desks */}
-          {currentUser?.clinic_specialty === 'IVF' && userRole !== UserRole.FRONT_DESK && userRole !== UserRole.NURSE && (
-            <div className="space-y-1.5">
-              <div className="text-[10px] font-bold text-brand-textSecondary uppercase tracking-widest px-4 mb-3 flex items-center gap-2 opacity-80">
-                <span className="w-2 h-2 rounded-full bg-pink-400 animate-pulse shadow-sm"></span>
-                Specialty Desks
-              </div>
-              <NavItem
-                icon={<Sparkles size={20} />}
-                label="IVF Desk"
-                active={false}
-                onClick={() => navigate('/dashboard/patients')}
-              />
-            </div>
-          )}
+          {/* IVF Desk hidden from UI */}
 
           {/* Team Management - Only for Clinic Admins */}
           {(() => {
@@ -806,7 +754,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ onLogout, userRole }) => {
               { label: 'Patients', path: '/dashboard/patients' },
               { label: 'Appointments', path: '/dashboard/appointments' },
               { label: 'Billing', path: '/dashboard/billing' },
-              { label: 'Activity Log', path: '/dashboard/audit-logs' },
+              // { label: 'Activity Log', path: '/dashboard/audit-logs' }, // hidden from UI
             ].map((item) => {
               const active = location.pathname === item.path;
               return (
@@ -839,13 +787,13 @@ export const Dashboard: React.FC<DashboardProps> = ({ onLogout, userRole }) => {
                 <div className="absolute left-0 top-11 w-56 bg-white rounded-3xl border border-[rgba(13,14,16,0.06)] shadow-lg p-2 z-50 flex flex-col gap-0.5">
                   {[
                     { label: 'Vitals Intake', path: '/dashboard/nurse' },
-                    { label: 'Triage Console', path: '/dashboard/nurse/triage' },
-                    { label: 'Leads Pipeline', path: '/dashboard/leads' },
+                    // { label: 'Triage Console', path: '/dashboard/nurse/triage' }, // hidden from UI
+                    // { label: 'Leads Pipeline', path: '/dashboard/leads' }, // hidden from UI
                     { label: 'Daily Register', path: '/dashboard/daily-register' },
                     { label: 'Queue Management', path: '/dashboard/queue' },
                     { label: 'Follow-Ups Queue', path: '/dashboard/follow-ups' },
                     { label: 'Pending Files', path: '/dashboard/pending-files' },
-                    { label: 'Rooms & Admissions', path: '/dashboard/rooms' },
+                    // { label: 'Rooms & Admissions', path: '/dashboard/rooms' }, // hidden from UI
                     { label: 'Doctor Schedules', path: '/dashboard/schedules/view' },
                     { label: 'Team Management', path: '/dashboard/team' },
                   ].map((sub) => {
