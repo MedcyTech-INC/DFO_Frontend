@@ -16,6 +16,7 @@ export interface BillingRow {
     paid_amount?: number;
     status: 'unpaid' | 'partial' | 'paid' | 'void';
     payment_mode?: 'cash' | 'upi' | 'card' | 'insurance' | 'bank_transfer' | '';
+    bill_date?: string | null;
     notes?: string;
 }
 

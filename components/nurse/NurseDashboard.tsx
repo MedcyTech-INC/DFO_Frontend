@@ -157,7 +157,7 @@ export const NurseDashboard: React.FC = () => {
       return;
     }
     const timer = setTimeout(() => {
-      api.getPatients({ search: q, limit: 8 }).then((res: any) => {
+      api.getPatients({ q, limit: 8 }).then((res: any) => {
         const list = res?.data?.patients || res?.patients || res?.data || [];
         setPatientResults(Array.isArray(list) ? list : []);
       }).catch(() => setPatientResults([]));
@@ -431,10 +431,10 @@ export const NurseDashboard: React.FC = () => {
               value={patientSearch}
               onChange={(e) => setPatientSearch(e.target.value)}
               placeholder="Search any patient by name or phone..."
-              className="w-full bg-[#F4F5F7] rounded-full px-3.5 py-2 text-xs text-[#0D0E10] placeholder:text-[#8B929A] focus:outline-none focus:ring-1 focus:ring-[#0D0E10]/20"
+              className="w-full bg-[#F4F5F7] rounded-full px-4 py-2 text-sm text-[#0D0E10] placeholder:text-[#8B929A] focus:outline-none focus:ring-1 focus:ring-[#0D0E10]/20"
             />
             {patientResults.length > 0 && (
-              <div className="mt-2 max-h-44 overflow-y-auto divide-y divide-slate-100 border border-[rgba(13,14,16,0.06)] rounded-2xl bg-white">
+              <div className="mt-2 max-h-56 overflow-y-auto divide-y divide-slate-100 border border-[rgba(13,14,16,0.06)] rounded-2xl bg-white">
                 {patientResults.map((p: any) => (
                   <button
                     key={p.id}
@@ -449,7 +449,7 @@ export const NurseDashboard: React.FC = () => {
                       setPatientSearch('');
                       setPatientResults([]);
                     }}
-                    className="w-full text-left px-3 py-2 text-xs hover:bg-[#F4F5F7] flex items-center justify-between"
+                    className="w-full text-left px-3.5 py-2.5 text-sm hover:bg-[#F4F5F7] flex items-center justify-between"
                   >
                     <span className="font-semibold text-[#0D0E10] truncate">{p.name || p.full_name}</span>
                     <span className="text-[11px] text-[#8B929A] ml-2 shrink-0">{p.phone || p.mobile || ''}</span>

@@ -498,18 +498,23 @@ export const BillingLedgerView: React.FC = () => {
     const visibleRows = useMemo(() => {
         const activePatient = selectedPatientId !== 'all' ? opPatients.find((p) => p.id === selectedPatientId) : undefined;
         const q = patientSearch.trim().toLowerCase().replace(/\s*\([^)]*\)\s*$/, '').trim();
+        const activeName = (activePatient?.name || '').trim().toLowerCase();
         return rows.filter((r) => {
             if (!r.patient_name && !r.service_name) return true;
+            const rName = (r.patient_name || '').trim().toLowerCase();
             if (activePatient) {
                 const matchesPatient =
                     r.patient_id === selectedPatientId ||
-                    r.patient_name.toLowerCase() === activePatient.name.toLowerCase();
+                    rName === activeName ||
+                    (activeName && rName.includes(activeName));
                 if (!matchesPatient) return false;
             } else if (q) {
                 const matchesText =
-                    r.patient_name.toLowerCase().includes(q) ||
+                    rName.includes(q) ||
                     (r.invoice_number || '').toLowerCase().includes(q) ||
-                    r.service_name.toLowerCase().includes(q);
+                    (r.service_name || '').toLowerCase().includes(q) ||
+                    (r.category || '').toLowerCase().includes(q) ||
+                    (r.bill_date || '').toLowerCase().includes(q);
                 if (!matchesText) return false;
             }
             if (statusFilter !== 'all' && r.status !== statusFilter) return false;
@@ -530,6 +535,80 @@ export const BillingLedgerView: React.FC = () => {
             },
             { grand: 0, paid: 0, due: 0 }
         );
+    }, [visibleRows]);
+
+    const modalRows = useMemo(() => {
+        if (isNewSheetOnly) {
+            return visibleRows.filter((r) => !r.id && !r.tempId?.startsWith('trial-'));
+        }
+        if (focusedPatientName) {
+            const target = focusedPatientName.trim().toLowerCase();
+            return visibleRows.filter((r) => (r.patient_name || '').trim().toLowerCase() === target);
+        }
+        return visibleRows;
+    }, [visibleRows, isNewSheetOnly, focusedPatientName]);
+
+    const modalTotals = useMemo(() => {
+        return modalRows.reduce(
+            (acc, r) => {
+                const t = computeTotal(r);
+                acc.grand += t;
+                if (r.status === 'paid') acc.paid += t;
+                else if (r.status !== 'void') acc.due += t;
+                return acc;
+            },
+            { grand: 0, paid: 0, due: 0 }
+        );
+    }, [modalRows]);
+
+    const groupedPatients = useMemo(() => {
+        const map = new Map<string, {
+            key: string;
+            representative: BillingRow;
+            count: number;
+            totalAmount: number;
+            paidCount: number;
+            unpaidCount: number;
+            status: 'paid' | 'partial' | 'unpaid' | 'void';
+        }>();
+
+        visibleRows
+            .filter((r) => r.patient_name || r.service_name)
+            .forEach((r) => {
+                const key = (r.patient_name || r.service_name || 'unknown').trim().toLowerCase();
+                const amt = computeTotal(r);
+                const existing = map.get(key);
+                if (!existing) {
+                    map.set(key, {
+                        key,
+                        representative: r,
+                        count: 1,
+                        totalAmount: amt,
+                        paidCount: r.status === 'paid' ? 1 : 0,
+                        unpaidCount: r.status === 'unpaid' ? 1 : 0,
+                        status: r.status,
+                    });
+                } else {
+                    existing.count += 1;
+                    existing.totalAmount += amt;
+                    if (r.status === 'paid') existing.paidCount += 1;
+                    if (r.status === 'unpaid') existing.unpaidCount += 1;
+                    existing.status =
+                        existing.paidCount === existing.count
+                            ? 'paid'
+                            : existing.paidCount > 0
+                            ? 'partial'
+                            : 'unpaid';
+                    // Keep the most recent bill_date as the representative row
+                    const prevTime = existing.representative.bill_date ? new Date(existing.representative.bill_date).getTime() : 0;
+                    const currTime = r.bill_date ? new Date(r.bill_date).getTime() : 0;
+                    if (currTime > prevTime) {
+                        existing.representative = r;
+                    }
+                }
+            });
+
+        return Array.from(map.values());
     }, [visibleRows]);
 
     return (
@@ -642,11 +721,12 @@ export const BillingLedgerView: React.FC = () => {
                         onBlur={() => setTimeout(() => setShowPatientDropdown(false), 180)}
                         onChange={(e) => {
                             setPatientSearch(e.target.value);
+                            setCurrentPage(1);
                             setShowPatientDropdown(true);
                             if (!e.target.value) setSelectedPatientId('all');
                         }}
                         placeholder="Search patient name or invoice ID..."
-                        className="text-xs border border-slate-200 rounded-full px-4 py-2 bg-slate-50/70 w-72 focus:outline-none focus:bg-white focus:ring-1 focus:ring-blue-500"
+                        className="text-sm border border-slate-200 rounded-full px-4 py-2 bg-slate-50/70 w-72 focus:outline-none focus:bg-white focus:ring-1 focus:ring-blue-500"
                     />
                     {showPatientDropdown && (
                         <div className="absolute left-0 top-full mt-1 w-64 max-h-60 overflow-auto bg-white border border-slate-200 rounded-xl shadow-lg z-30 text-xs">
@@ -684,9 +764,12 @@ export const BillingLedgerView: React.FC = () => {
                     <select
                         value={categoryFilter}
                         onChange={(e) => setCategoryFilter(e.target.value)}
-                        className="text-xs border border-slate-200 rounded-lg px-3 py-1.5 bg-white text-slate-600"
+                        className="text-sm border border-slate-200 rounded-lg px-3 py-1.5 bg-white text-slate-600"
                     >
                         <option value="all">All Categories</option>
+                        <option value="AdvancePayment">Advance Payment</option>
+                        <option value="OP">OP</option>
+                        <option value="Scan">Scan</option>
                         <option value="IVF">IVF</option>
                         <option value="Gynaecology">Gynaecology</option>
                         <option value="Lab">Lab</option>
@@ -696,7 +779,7 @@ export const BillingLedgerView: React.FC = () => {
                     <select
                         value={modeFilter}
                         onChange={(e) => setModeFilter(e.target.value)}
-                        className="text-xs border border-slate-200 rounded-lg px-3 py-1.5 bg-white text-slate-600"
+                        className="text-sm border border-slate-200 rounded-lg px-3 py-1.5 bg-white text-slate-600"
                     >
                         <option value="all">All Modes</option>
                         <option value="upi">UPI</option>
@@ -711,7 +794,7 @@ export const BillingLedgerView: React.FC = () => {
                             setStatusFilter(e.target.value);
                             loadLedger(e.target.value);
                         }}
-                        className="text-xs border border-slate-200 rounded-lg px-3 py-1.5 bg-white text-slate-600"
+                        className="text-sm border border-slate-200 rounded-lg px-3 py-1.5 bg-white text-slate-600"
                     >
                         <option value="all">All Statuses</option>
                         <option value="unpaid">Unpaid</option>
@@ -723,10 +806,11 @@ export const BillingLedgerView: React.FC = () => {
 
             {/* Clean Billing Log Table (Base Design) */}
             <div className="flex-1 overflow-auto border-t border-slate-100">
-                <table className="w-full border-collapse text-xs">
-                    <thead className="bg-slate-50/70 sticky top-0 z-10 border-b border-slate-200 text-slate-400 uppercase text-[11px]">
+                <table className="w-full border-collapse text-sm">
+                    <thead className="bg-slate-50/70 sticky top-0 z-10 border-b border-slate-200 text-slate-400 uppercase text-xs">
                         <tr>
                             <th className="p-3 text-left font-medium">Bill ID</th>
+                            <th className="p-3 text-left font-medium">Date</th>
                             <th className="p-3 text-left font-medium">Patient Name</th>
                             <th className="p-3 text-left font-medium">Service / Treatment</th>
                             <th className="p-3 text-left font-medium">Category</th>
@@ -736,57 +820,87 @@ export const BillingLedgerView: React.FC = () => {
                         </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
-                        {visibleRows.filter((r) => r.patient_name || r.service_name).length === 0 ? (
-                            <tr>
-                                <td colSpan={5} className="p-8 text-center text-slate-400">
-                                    No billing logs found. Click &quot;+ Add New Log Sheet&quot; to create one.
-                                </td>
-                            </tr>
-                        ) : (
-                            visibleRows
-                                .filter((r) => r.patient_name || r.service_name)
-                                .slice((currentPage - 1) * pageSize, currentPage * pageSize)
-                                .map((row, i) => (
-                                    <tr
-                                        key={row.id || row.tempId || i}
-                                        onClick={() => {
-                                            setIsNewSheetOnly(false);
-                                            setFocusedPatientName(row.patient_name || null);
-                                            setIsLedgerModalOpen(true);
-                                        }}
-                                        className="hover:bg-slate-50/80 cursor-pointer"
-                                    >
-                                        <td className="p-3 font-mono text-slate-600">
-                                            #{row.invoice_number || 'DRAFT'}
-                                            {row.status === 'unpaid' && (
-                                                <span className="ml-2 px-1.5 py-0.5 rounded bg-sky-50 text-sky-600 text-[10px] font-sans font-semibold">
-                                                    NEW
-                                                </span>
-                                            )}
+                        {(() => {
+                            const isSearching = Boolean(patientSearch.trim()) || selectedPatientId !== 'all';
+                            const displayList = isSearching
+                                ? visibleRows
+                                    .filter((r) => r.patient_name || r.service_name)
+                                    .map((r, i) => ({
+                                        key: r.id || r.tempId || `row-${i}`,
+                                        representative: r,
+                                        count: 1,
+                                        totalAmount: computeTotal(r),
+                                        status: r.status,
+                                    }))
+                                : groupedPatients;
+
+                            if (displayList.length === 0) {
+                                return (
+                                    <tr>
+                                        <td colSpan={8} className="p-8 text-center text-slate-400">
+                                            No billing logs found. Click &quot;+ Add New Log Sheet&quot; to create one.
                                         </td>
-                                        <td className="p-3">
-                                            <div className="flex items-center gap-2.5">
-                                                <div className="w-7 h-7 rounded-full bg-slate-100 flex items-center justify-center text-[11px] font-bold text-slate-600 shrink-0">
-                                                    {(row.patient_name || 'P').charAt(0).toUpperCase()}
-                                                </div>
-                                                <span className="font-medium text-blue-600">{row.patient_name}</span>
-                                            </div>
-                                        </td>
-                                        <td className="p-3 text-slate-700">{row.service_name}</td>
-                                        <td className="p-3 text-slate-600">{row.category || 'General'}</td>
-                                        <td className="p-3 capitalize text-slate-600">{row.status}</td>
-                                        <td className="p-3 uppercase text-slate-500">{row.payment_mode || '--'}</td>
-                                        <td className="p-3 text-right font-semibold text-slate-900">₹{computeTotal(row).toFixed(2)}</td>
                                     </tr>
-                                ))
-                        )}
+                                );
+                            }
+
+                            return displayList
+                                .slice((currentPage - 1) * pageSize, currentPage * pageSize)
+                                .map((group) => {
+                                    const row = group.representative;
+                                    return (
+                                        <tr
+                                            key={group.key}
+                                            onClick={() => {
+                                                setIsNewSheetOnly(false);
+                                                setFocusedPatientName(row.patient_name || null);
+                                                setIsLedgerModalOpen(true);
+                                            }}
+                                            className="hover:bg-slate-50/80 cursor-pointer"
+                                        >
+                                            <td className="p-3 font-mono text-slate-600">
+                                                #{row.invoice_number || 'DRAFT'}
+                                                {group.status === 'unpaid' && (
+                                                    <span className="ml-2 px-1.5 py-0.5 rounded bg-sky-50 text-sky-600 text-[10px] font-sans font-semibold">
+                                                        NEW
+                                                    </span>
+                                                )}
+                                            </td>
+                                            <td className="p-3 text-slate-500 whitespace-nowrap">
+                                                {row.bill_date ? new Date(row.bill_date).toLocaleDateString('en-IN') : '--'}
+                                            </td>
+                                            <td className="p-3">
+                                                <div className="flex items-center gap-2.5">
+                                                    <div className="w-7 h-7 rounded-full bg-slate-100 flex items-center justify-center text-[11px] font-bold text-slate-600 shrink-0">
+                                                        {(row.patient_name || 'P').charAt(0).toUpperCase()}
+                                                    </div>
+                                                    <span className="font-medium text-blue-600">{row.patient_name}</span>
+                                                    {group.count > 1 && (
+                                                        <span className="px-2 py-0.5 rounded-full bg-[#F4F5F7] text-[#8B929A] text-xs font-medium">
+                                                            {group.count} bills
+                                                        </span>
+                                                    )}
+                                                </div>
+                                            </td>
+                                            <td className="p-3 text-slate-700">{row.service_name}</td>
+                                            <td className="p-3 text-slate-600">{row.category || 'General'}</td>
+                                            <td className="p-3 capitalize text-slate-600">{group.status}</td>
+                                            <td className="p-3 uppercase text-slate-500">{row.payment_mode || '--'}</td>
+                                            <td className="p-3 text-right font-semibold text-slate-900">₹{group.totalAmount.toFixed(2)}</td>
+                                        </tr>
+                                    );
+                                });
+                        })()}
                     </tbody>
                 </table>
             </div>
 
             {/* Pagination Footer */}
             {(() => {
-                const totalFiltered = visibleRows.filter((r) => r.patient_name || r.service_name).length;
+                const isSearching = Boolean(patientSearch.trim()) || selectedPatientId !== 'all';
+                const totalFiltered = isSearching
+                    ? visibleRows.filter((r) => r.patient_name || r.service_name).length
+                    : groupedPatients.length;
                 const totalPages = Math.max(1, Math.ceil(totalFiltered / pageSize));
                 const startIdx = totalFiltered === 0 ? 0 : (currentPage - 1) * pageSize + 1;
                 const endIdx = Math.min(totalFiltered, currentPage * pageSize);
@@ -878,8 +992,10 @@ export const BillingLedgerView: React.FC = () => {
                     <thead className="bg-slate-100 sticky top-0 z-10 border-b border-slate-200 text-slate-600">
                         <tr>
                             <th className="w-8 p-2 border-r border-slate-200 text-center">#</th>
+                            <th className="p-2 border-r border-slate-200 text-left w-28">Date</th>
                             <th className="p-2 border-r border-slate-200 text-left min-w-[160px]">Patient</th>
                             <th className="p-2 border-r border-slate-200 text-left min-w-[190px]">Service / Item</th>
+                            <th className="p-2 border-r border-slate-200 text-left w-36">Category</th>
                             <th className="p-2 border-r border-slate-200 text-right w-24">Price</th>
                             <th className="p-2 border-r border-slate-200 text-right w-20">Disc %</th>
                             <th className="p-2 border-r border-slate-200 text-right w-20">Tax %</th>
@@ -890,12 +1006,7 @@ export const BillingLedgerView: React.FC = () => {
                         </tr>
                     </thead>
                     <tbody>
-                        {(isNewSheetOnly
-                            ? visibleRows.filter((r) => !r.id && !r.tempId?.startsWith('trial-'))
-                            : focusedPatientName
-                            ? visibleRows.filter((r) => r.patient_name.toLowerCase() === focusedPatientName.toLowerCase())
-                            : visibleRows
-                        ).map((row) => {
+                        {modalRows.map((row) => {
                             const idx = rows.indexOf(row);
                             const rowKey = row.id || row.tempId || String(idx);
                             const isSelected = selectedIds.includes(rowKey);
@@ -912,6 +1023,9 @@ export const BillingLedgerView: React.FC = () => {
                                                 );
                                             }}
                                         />
+                                    </td>
+                                    <td className="px-2 py-1.5 border-r border-slate-200 text-slate-500 whitespace-nowrap">
+                                        {row.bill_date ? new Date(row.bill_date).toLocaleDateString('en-IN') : new Date().toLocaleDateString('en-IN')}
                                     </td>
                                     <td className="p-0 border-r border-slate-200">
                                         <input
@@ -939,6 +1053,27 @@ export const BillingLedgerView: React.FC = () => {
                                                     {c.name} ({c.default_price})
                                                 </option>
                                             ))}
+                                        </select>
+                                    </td>
+                                    <td className="p-0 border-r border-slate-200">
+                                        <select
+                                            disabled={isReadOnly}
+                                            value={row.category || 'OP'}
+                                            onChange={(e) => updateCell(idx, 'category', e.target.value)}
+                                            className="w-full px-2 py-1.5 bg-transparent focus:outline-none focus:bg-white focus:ring-1 focus:ring-blue-500 disabled:text-slate-600 disabled:cursor-not-allowed"
+                                        >
+                                            {row.category && !['AdvancePayment', 'OP', 'Scan', 'IVF', 'Gynaecology', 'Lab', 'Andrology', 'Imaging', 'General'].includes(row.category) && (
+                                                <option value={row.category}>{row.category}</option>
+                                            )}
+                                            <option value="OP">OP</option>
+                                            <option value="AdvancePayment">AdvancePayment</option>
+                                            <option value="Scan">Scan</option>
+                                            <option value="IVF">IVF</option>
+                                            <option value="Gynaecology">Gynaecology</option>
+                                            <option value="Lab">Lab</option>
+                                            <option value="Andrology">Andrology</option>
+                                            <option value="Imaging">Imaging</option>
+                                            <option value="General">General</option>
                                         </select>
                                     </td>
                                     <td className="p-0 border-r border-slate-200">
@@ -1019,119 +1154,16 @@ export const BillingLedgerView: React.FC = () => {
             </div>
 
             <div className="flex items-center justify-between text-xs bg-white border border-slate-200 rounded-lg px-4 py-2">
-                <span className="text-slate-500">{rows.length} row(s) | Tip: Paste tab-separated rows directly from Excel</span>
+                <span className="text-slate-500">{modalRows.length} row(s) | Tip: Paste tab-separated rows directly from Excel</span>
                 <div className="flex items-center gap-6 font-medium">
-                    <span>Total: <strong className="text-slate-900">{totals.grand.toFixed(2)}</strong></span>
-                    <span>Paid: <strong className="text-emerald-700">{totals.paid.toFixed(2)}</strong></span>
-                    <span>Balance Due: <strong className="text-amber-700">{totals.due.toFixed(2)}</strong></span>
+                    <span>Total: <strong className="text-slate-900">{modalTotals.grand.toFixed(2)}</strong></span>
+                    <span>Paid: <strong className="text-emerald-700">{modalTotals.paid.toFixed(2)}</strong></span>
+                    <span>Balance Due: <strong className="text-amber-700">{modalTotals.due.toFixed(2)}</strong></span>
                 </div>
             </div>
                     </div>
                 </div>
             )}
-
-            {/* Pop-out Billing Chat (Movable) */}
-            <div
-                ref={widgetRef}
-                style={chatPos ? { left: chatPos.x, top: chatPos.y } : undefined}
-                className={`fixed z-40 flex flex-col items-end gap-2 ${chatPos ? '' : 'bottom-6 right-6'}`}
-            >
-                {isChatOpen && (
-                    <div className="w-96 bg-white border border-slate-200 rounded-xl shadow-2xl overflow-hidden flex flex-col">
-                        <div
-                            onMouseDown={startDrag}
-                            title="Drag to move"
-                            className="flex items-center justify-between px-4 py-2.5 bg-slate-900 text-white text-xs font-medium cursor-move select-none"
-                        >
-                            <div className="flex items-center gap-2">
-                                <Terminal className="w-4 h-4" />
-                                <span>Billing Assistant (Ctrl+K)</span>
-                            </div>
-                            <button
-                                type="button"
-                                onClick={() => setIsChatOpen(false)}
-                                className="text-slate-300 hover:text-white"
-                            >
-                                <X className="w-4 h-4" />
-                            </button>
-                        </div>
-
-                        <div className="p-3 space-y-2.5 text-xs">
-                            <div className="max-h-56 overflow-y-auto space-y-2 pr-1">
-                                {chatMessages.map((msg, i) => (
-                                    <div
-                                        key={i}
-                                        className={`px-3 py-2 rounded-lg max-w-[85%] ${
-                                            msg.role === 'user'
-                                                ? 'ml-auto bg-slate-900 text-white'
-                                                : 'mr-auto bg-slate-100 text-slate-800'
-                                        }`}
-                                    >
-                                        {msg.text}
-                                    </div>
-                                ))}
-                            </div>
-
-                            {pendingMutations && (
-                                <div className="bg-amber-50 border border-amber-200 rounded-lg p-2.5 space-y-2">
-                                    <div className="flex items-start gap-1.5 text-amber-900 font-medium">
-                                        <Sparkles className="w-3.5 h-3.5 text-amber-600 shrink-0 mt-0.5" />
-                                        <span>{pendingMutations.map((m) => m.summary).join(' | ')}</span>
-                                    </div>
-                                    <div className="flex items-center gap-2">
-                                        <button
-                                            type="button"
-                                            onClick={applyPendingMutations}
-                                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-emerald-600 text-white hover:bg-emerald-700"
-                                        >
-                                            <Check className="w-3.5 h-3.5" /> Apply
-                                        </button>
-                                        <button
-                                            type="button"
-                                            onClick={() => setPendingMutations(null)}
-                                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-slate-300 bg-white hover:bg-slate-50"
-                                        >
-                                            <X className="w-3.5 h-3.5" /> Discard
-                                        </button>
-                                    </div>
-                                </div>
-                            )}
-
-                            <form onSubmit={handleChatSubmit} className="flex items-center gap-2 border border-slate-300 rounded-lg px-2.5 py-1.5 focus-within:ring-1 focus-within:ring-slate-900">
-                                <input
-                                    ref={chatInputRef}
-                                    value={command}
-                                    onChange={(e) => setCommand(e.target.value)}
-                                    placeholder="Type a billing command..."
-                                    className="flex-1 text-xs bg-transparent focus:outline-none"
-                                />
-                                <button
-                                    type="submit"
-                                    disabled={isParsing || !command.trim()}
-                                    className="px-2.5 py-1 text-xs font-medium rounded bg-slate-900 text-white hover:bg-slate-800 disabled:opacity-40"
-                                >
-                                    {isParsing ? '...' : 'Run'}
-                                </button>
-                            </form>
-                        </div>
-                    </div>
-                )}
-
-                <button
-                    type="button"
-                    onMouseDown={startDrag}
-                    onClick={() => {
-                        if (dragRef.current?.moved) return;
-                        setIsChatOpen((o) => !o);
-                        setTimeout(() => chatInputRef.current?.focus(), 50);
-                    }}
-                    title="Click to open or drag to move"
-                    className="inline-flex items-center gap-2 px-4 py-2.5 rounded-full bg-slate-900 text-white text-xs font-medium shadow-lg hover:bg-slate-800 cursor-move select-none"
-                >
-                    <Terminal className="w-4 h-4" />
-                    <span>{isChatOpen ? 'Close Chat' : 'Billing Chat'}</span>
-                </button>
-            </div>
         </div>
     );
 };

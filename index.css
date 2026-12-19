@@ -4,7 +4,7 @@
 @tailwind utilities;
 
 html {
-  font-size: 14px; /* Crisp, high-density professional SaaS scaling */
+  font-size: 16px; /* Balanced, user-friendly SaaS scaling */
 }
 
 body {
