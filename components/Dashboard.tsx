@@ -789,10 +789,15 @@ export const Dashboard: React.FC<DashboardProps> = ({ onLogout, userRole }) => {
         {/* Header */}
         <header className="bg-white border border-[rgba(13,14,16,0.04)] rounded-full mx-4 mt-3 px-4 py-2 flex justify-between items-center flex-shrink-0 gap-2 sm:gap-3 transition-all duration-300">
           {isSidebarCollapsed && (
-            <div className="hidden md:inline-flex items-center gap-2.5 shrink-0 mr-2">
+            <button
+              type="button"
+              onClick={() => navigate('/dashboard')}
+              className="hidden md:inline-flex items-center gap-2.5 shrink-0 mr-2 cursor-pointer hover:opacity-80 transition-opacity"
+              title="Go to Dashboard"
+            >
               <img src="/logo.png" alt="Logo" className="w-7 h-7 object-contain" onError={(e) => { (e.target as HTMLImageElement).style.display = 'none'; }} />
               <span className="text-sm font-bold text-[#0D0E10] tracking-tight">Medcy Health Tech</span>
-            </div>
+            </button>
           )}
           {/* Top Pill Navigation (Base Design) */}
           <nav className="hidden lg:inline-flex items-center bg-slate-100/90 p-1 rounded-full border border-slate-200/70 gap-0.5">
@@ -1108,7 +1113,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ onLogout, userRole }) => {
                     ? 'Vitals intake, triage queue, and patient readiness.'
                     : userRole === UserRole.DOCTOR
                     ? 'OPD consultation queue, lab reviews, and follow-ups.'
-                    : userRole === UserRole.FRONTDESK
+                    : userRole === UserRole.FRONT_DESK
                     ? 'Check-ins, walk-ins, and frontdesk billing.'
                     : userRole === UserRole.CRO
                     ? 'Lead pipeline, conversions, and follow-up outreach.'
@@ -1117,7 +1122,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ onLogout, userRole }) => {
                 primaryActionLabel={
                   userRole === UserRole.CRO
                     ? '+ Add Lead'
-                    : userRole === UserRole.FRONTDESK
+                    : userRole === UserRole.FRONT_DESK
                     ? '+ Walk-In'
                     : userRole === UserRole.DOCTOR
                     ? 'Open Queue'
@@ -1127,7 +1132,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ onLogout, userRole }) => {
                 }
                 onPrimaryAction={() => {
                   if (userRole === UserRole.CRO) setIsAddLeadModalOpen(true);
-                  else if (userRole === UserRole.FRONTDESK) navigate('/dashboard/appointments');
+                  else if (userRole === UserRole.FRONT_DESK) navigate('/dashboard/appointments');
                   else if (userRole === UserRole.DOCTOR) navigate('/dashboard/doctor');
                   else if (userRole === UserRole.NURSE) navigate('/dashboard/nurse');
                   else navigate('/dashboard/billing');

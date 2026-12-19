@@ -286,18 +286,18 @@ export const ClinicRegistrationForm: React.FC<ClinicRegistrationFormProps> = ({ 
   }
 
   return (
-    <div className="bg-brand-surface border border-brand-border rounded-2xl shadow-xl w-full max-w-4xl mx-auto overflow-hidden animate-fade-in flex flex-col max-h-full">
+    <div className="bg-white border border-[rgba(13,14,16,0.06)] rounded-3xl shadow-2xl w-full max-w-4xl mx-auto overflow-hidden animate-fade-in flex flex-col max-h-full">
       {/* Header */}
-      <div className="bg-brand-primary p-6 text-white flex justify-between items-center flex-shrink-0">
+      <div className="bg-gradient-to-br from-[#6BF5A3]/85 via-[#8EF8B9]/75 to-[#D4FDE5]/65 backdrop-blur-xl border-b border-white/60 p-6 text-[#0D0E10] flex justify-between items-center flex-shrink-0">
         <div>
-          <h2 className="text-2xl font-bold flex items-center gap-2">
+          <h2 className="font-display text-2xl font-bold flex items-center gap-2.5">
             <UserPlus size={24} /> {initialData?.name ? `Finalize Lead: ${initialData.name}` : 'New Patient Registration'}
           </h2>
-          <p className="text-white/80 text-sm mt-1">
+          <p className="text-[#0D0E10]/75 text-sm mt-1">
             {initialData?.name ? 'Review pre-filled lead details and complete patient registration. Note: UHID is auto-generated.' : 'Generic clinic intake form. Note: UHID is auto-generated.'}
           </p>
         </div>
-        <button onClick={onCancel} className="p-2 bg-white/20 hover:bg-white/30 rounded-xl transition-colors">
+        <button onClick={onCancel} className="w-9 h-9 rounded-full bg-white/60 hover:bg-white/80 flex items-center justify-center text-[#0D0E10] transition-colors">
           <ChevronDown size={20} />
         </button>
       </div>
