@@ -69,7 +69,8 @@ export const BillingLedgerView: React.FC = () => {
     }, [patientSearch, selectedPatientId, statusFilter, modeFilter, categoryFilter]);
     const [showPatientDropdown, setShowPatientDropdown] = useState<boolean>(false);
     const [catalog, setCatalog] = useState<CatalogItem[]>([]);
-    const [opPatients, setOpPatients] = useState<{ id: string; name: string; uhid?: string }[]>([]);
+    const [opPatients, setOpPatients] = useState<{ id: string; name: string; uhid?: string; branch_code?: string }[]>([]);
+    const [modalPatientSearch, setModalPatientSearch] = useState<string>('');
     const [isSaving, setIsSaving] = useState(false);
 
     // Chat command pop-out state
@@ -88,7 +89,7 @@ export const BillingLedgerView: React.FC = () => {
 
     const loadLedger = useCallback(async (status = statusFilter) => {
         try {
-            const res = await billingApi.getLedger({ status });
+            const res = await billingApi.getLedger({ status, scope: isOrgAdmin ? 'org' : 'branch' });
             if (res.success && res.data.length > 0) {
                 setRows(res.data);
             } else {
@@ -97,7 +98,7 @@ export const BillingLedgerView: React.FC = () => {
         } catch {
             setRows([]);
         }
-    }, [statusFilter]);
+    }, [statusFilter, isOrgAdmin]);
 
     useEffect(() => {
         loadLedger();
@@ -107,8 +108,9 @@ export const BillingLedgerView: React.FC = () => {
     }, [loadLedger]);
 
     useEffect(() => {
+        const activeQuery = (modalPatientSearch || patientSearch || '').replace(/\s*\[[^\]]+\]\s*$/, '').replace(/\s*\([^)]+\)\s*$/, '').trim();
         const timer = setTimeout(() => {
-            api.getPatients({ page: 1, limit: 200, q: patientSearch, scope: 'org' }).then((res: any) => {
+            api.getPatients({ page: 1, limit: 200, q: activeQuery, scope: 'org' }).then((res: any) => {
                 const items = Array.isArray(res)
                     ? res
                     : Array.isArray(res?.data)
@@ -118,11 +120,12 @@ export const BillingLedgerView: React.FC = () => {
                     id: p.id,
                     name: p.full_name || p.name || 'Unknown',
                     uhid: p.uhid || p.patient_uid || p.clinic_patient_id,
+                    branch_code: p.branch_code || p.clinic?.branch_code || undefined,
                 })));
             }).catch(() => { });
         }, 250);
         return () => clearTimeout(timer);
-    }, [patientSearch]);
+    }, [patientSearch, modalPatientSearch]);
 
     // Auto-load patient's undergone treatments into billing grid when a patient is selected
     useEffect(() => {
@@ -246,13 +249,19 @@ export const BillingLedgerView: React.FC = () => {
             const next = [...prev];
             const updated = { ...next[index], [field]: safeValue };
             if (field === 'patient_name') {
+                const rawVal = String(value || '');
+                const cleanedName = rawVal.replace(/\s*\[[^\]]+\]\s*$/, '').replace(/\s*\([^)]+\)\s*$/, '').trim().toLowerCase();
                 const matchedPatient = opPatients.find(
-                    (p) => p.name.toLowerCase() === String(value).toLowerCase() ||
-                        (p.uhid && String(value).includes(p.uhid))
+                    (p) =>
+                        p.name.toLowerCase() === rawVal.toLowerCase() ||
+                        p.name.toLowerCase() === cleanedName ||
+                        (p.uhid && rawVal.includes(p.uhid))
                 );
                 if (matchedPatient) {
                     updated.patient_id = matchedPatient.id;
                     updated.patient_name = matchedPatient.name;
+                } else {
+                    updated.patient_id = undefined;
                 }
             }
             if (field === 'service_name') {
@@ -1008,9 +1017,10 @@ export const BillingLedgerView: React.FC = () => {
                         {/* Excel-Style Editable Grid */}
                         <div className="flex-1 overflow-auto bg-white border border-slate-200 rounded-lg shadow-sm">
                             <datalist id="billing-op-patients">
-                                {opPatients.map((p) => (
-                                    <option key={p.id} value={p.uhid ? `${p.name} (${p.uhid})` : p.name} />
-                                ))}
+                                {opPatients.map((p) => {
+                                    const label = `${p.name}${p.uhid ? ` (${p.uhid})` : ''}${p.branch_code ? ` [${p.branch_code}]` : ''}`;
+                                    return <option key={p.id} value={label} />;
+                                })}
                             </datalist>
                             <datalist id="billing-service-catalog">
                                 {catalog.map((c) => (
@@ -1061,7 +1071,10 @@ export const BillingLedgerView: React.FC = () => {
                                                         disabled={isReadOnly}
                                                         list="billing-op-patients"
                                                         value={row.patient_name}
-                                                        onChange={(e) => updateCell(idx, 'patient_name', e.target.value)}
+                                                        onChange={(e) => {
+                                                            setModalPatientSearch(e.target.value);
+                                                            updateCell(idx, 'patient_name', e.target.value);
+                                                        }}
                                                         placeholder="Select or type patient name..."
                                                         className="w-full px-2 py-1.5 bg-transparent focus:outline-none focus:bg-white focus:ring-1 focus:ring-blue-500 disabled:text-slate-600 disabled:cursor-not-allowed"
                                                     />

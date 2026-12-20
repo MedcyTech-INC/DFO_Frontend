@@ -63,7 +63,7 @@ export const PatientProfile: React.FC<PatientProfileProps> = ({ patient: initial
     const [isResetPinModalOpen, setIsResetPinModalOpen] = useState(false);
     const [isHistoryModalOpen, setIsHistoryModalOpen] = useState(false);
     const [patientBills, setPatientBills] = useState<BillingRow[]>([]);
-    
+
     // Vitals Modal & History State
     const [showVitalsHistory, setShowVitalsHistory] = useState(false);
     const [isVitalsModalOpen, setIsVitalsModalOpen] = useState(false);
@@ -78,13 +78,13 @@ export const PatientProfile: React.FC<PatientProfileProps> = ({ patient: initial
         setSavingVitals(true);
         try {
             await api.addPatientVitals(patient.id, {
-            vitals: [{
-                vital_type: vitalType,
-                value: vitalValue,
-                unit: vitalUnit,
-                recorded_at: new Date().toISOString()
-            }]
-        });
+                vitals: [{
+                    vital_type: vitalType,
+                    value: vitalValue,
+                    unit: vitalUnit,
+                    recorded_at: new Date().toISOString()
+                }]
+            });
             setIsVitalsModalOpen(false);
             setVitalValue('');
             fetchDashboardMetrics();
@@ -113,7 +113,7 @@ export const PatientProfile: React.FC<PatientProfileProps> = ({ patient: initial
     const [uploadingDoc, setUploadingDoc] = useState(false);
     const [docTypeToUpload, setDocTypeToUpload] = useState('prescription');
     const [previewDoc, setPreviewDoc] = useState<any>(null);
-    
+
     // Metrics Entry
     const [isMetricsModalOpen, setIsMetricsModalOpen] = useState(false);
 
@@ -122,7 +122,7 @@ export const PatientProfile: React.FC<PatientProfileProps> = ({ patient: initial
             // Fetch manually uploaded docs
             const response = await api.getPatientDocuments(patient.id);
             const manualDocs = response?.data || (Array.isArray(response) ? response : []);
-            
+
             // Fetch system-generated docs (prescriptions, summaries)
             let generatedDocs = [];
             try {
@@ -133,7 +133,7 @@ export const PatientProfile: React.FC<PatientProfileProps> = ({ patient: initial
                         patientId: patient.id,
                         type: d.type === 'prescription' ? 'Prescription' : d.type,
                         name: d.file_name,
-                        url: d.signed_url, 
+                        url: d.signed_url,
                         uploadDate: d.created_at ? new Date(d.created_at).toLocaleDateString() : 'Just now',
                         status: d.generation_status || 'published',
                         generation_status: d.generation_status
@@ -144,7 +144,7 @@ export const PatientProfile: React.FC<PatientProfileProps> = ({ patient: initial
             }
 
             const combined = [...(Array.isArray(manualDocs) ? manualDocs : []), ...generatedDocs];
-            
+
             // Deduplicate by ID, merging properties intelligently
             const uniqueDocsMap = new Map();
             combined.forEach(rawDoc => {
@@ -162,7 +162,7 @@ export const PatientProfile: React.FC<PatientProfileProps> = ({ patient: initial
                 uniqueDocsMap.set(docId, merged);
             });
             const deduplicatedDocs = Array.from(uniqueDocsMap.values());
-            
+
             setPatientDocuments(deduplicatedDocs);
 
             // Auto-poll if any document is still generating/pending
@@ -201,7 +201,7 @@ export const PatientProfile: React.FC<PatientProfileProps> = ({ patient: initial
     const handleVitalUpdate = React.useCallback((newVital: any) => {
         setDashboardData((prev: any) => {
             if (!prev) return prev;
-            
+
             // Check if vital already exists (update vs insert)
             const exists = prev.vitals?.find((v: any) => v.id === newVital.id);
             let updatedVitals;
@@ -228,7 +228,7 @@ export const PatientProfile: React.FC<PatientProfileProps> = ({ patient: initial
     const handleFileSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
         if (e.target.files && e.target.files[0]) {
             const file = e.target.files[0];
-            
+
             const MAX_FILE_SIZE = 25 * 1024 * 1024; // 25 MB
             if (file.size > MAX_FILE_SIZE) {
                 toast('File size exceeds the 25MB limit. Please upload a smaller file.');
@@ -523,14 +523,14 @@ export const PatientProfile: React.FC<PatientProfileProps> = ({ patient: initial
                 blood_group: getVal('edit-bloodGroup'),
                 marital_status: getVal('edit-maritalStatus'),
                 referral_doctor: getVal('edit-referralDoctor'),
-                                registration_date: getVal('edit-registrationDate'),
+                registration_date: getVal('edit-registrationDate'),
                 uhid: getVal('edit-uhid'),
                 aadhar: getVal('edit-aadhar'),
 
                 // Keeping camelCase just in case the backend uses specific DTOs
                 maritalStatus: getVal('edit-maritalStatus'),
                 referralDoctor: getVal('edit-referralDoctor'),
-                                registrationDate: getVal('edit-registrationDate'),
+                registrationDate: getVal('edit-registrationDate'),
             };
 
             const storedUser = (() => {
@@ -588,21 +588,19 @@ export const PatientProfile: React.FC<PatientProfileProps> = ({ patient: initial
     const clinicName = userObj.clinic_name || '';
     const specialization = userObj.specialization || '';
     const clinicSpecialty = userObj.clinic_specialty || '';
-    
+
     // Show IVF tab if clinic is IVF/Fertility, or if it's the Medcy demo clinic, or if doctor specializes in IVF
-    const isIvfClinic = String(clinicName).toLowerCase().includes('ivf') || 
-                        String(clinicName).toLowerCase().includes('fertility') || 
-                        String(clinicName).toLowerCase().includes('medcy') ||
-                        String(specialization).toLowerCase().includes('ivf') ||
-                        String(clinicSpecialty).toUpperCase() === 'IVF';
+    const isIvfClinic = String(clinicName).toLowerCase().includes('ivf') ||
+        String(clinicName).toLowerCase().includes('fertility') ||
+        String(clinicName).toLowerCase().includes('medcy') ||
+        String(specialization).toLowerCase().includes('ivf') ||
+        String(clinicSpecialty).toUpperCase() === 'IVF';
 
     const tabs = [
         { id: 'overview', label: 'Overview', shortLabel: 'Info' },
-        // IVF Case Sheet hidden from UI
-        // ...(isIvfClinic ? [{ id: 'ivf', label: 'IVF Case Sheet', shortLabel: 'IVF' }] : []),
+        ...(isIvfClinic ? [{ id: 'ivf', label: 'IVF Case Sheet', shortLabel: 'IVF' }] : []),
         { id: 'timeline', label: 'Timeline', shortLabel: 'Timeline' },
-        // Consultation Notes hidden from UI
-        // { id: 'consultation', label: 'Consultation Notes', shortLabel: 'Notes' },
+        { id: 'consultation', label: 'Consultation Notes', shortLabel: 'Notes' },
         { id: 'appointments', label: 'Appointments', shortLabel: 'Appts' },
         { id: 'followups', label: 'Follow-Ups', shortLabel: 'Follow-Ups' },
         { id: 'documents', label: 'Documents', shortLabel: 'Docs' },
@@ -634,7 +632,7 @@ export const PatientProfile: React.FC<PatientProfileProps> = ({ patient: initial
                                                 </span>
                                             );
                                         }
-                                    } catch {}
+                                    } catch { }
                                     return null;
                                 })()}
                             </div>
@@ -695,130 +693,130 @@ export const PatientProfile: React.FC<PatientProfileProps> = ({ patient: initial
                 ) : (
                     <div className="flex-1 overflow-y-auto overscroll-contain transform-gpu p-4 sm:p-6 lg:p-8 bg-brand-bg/30 custom-scrollbar">
 
-                    {isConsultationComplete ? (
-                        <div className="flex flex-col items-center justify-center h-full space-y-6 animate-fade-in">
-                            <div className="w-24 h-24 bg-green-100 rounded-full flex items-center justify-center text-green-600 mb-4 shadow-sm">
-                                <CheckCircle2 size={48} />
+                        {isConsultationComplete ? (
+                            <div className="flex flex-col items-center justify-center h-full space-y-6 animate-fade-in">
+                                <div className="w-24 h-24 bg-green-100 rounded-full flex items-center justify-center text-green-600 mb-4 shadow-sm">
+                                    <CheckCircle2 size={48} />
+                                </div>
+                                <h2 className="text-3xl font-bold text-brand-textPrimary">Consultation Completed!</h2>
+                                <p className="text-brand-textSecondary text-lg max-w-md text-center">
+                                    You have successfully completed the consultation for <span className="font-bold text-brand-textPrimary">{patient.name}</span>.
+                                </p>
+                                <div className="flex space-x-4 mt-8">
+                                    <button
+                                        onClick={() => setIsConsultationComplete(false)}
+                                        className="px-6 py-3 bg-brand-surface border border-brand-border text-brand-textPrimary font-bold rounded-xl hover:bg-brand-bg transition-colors"
+                                    >
+                                        Back to Profile
+                                    </button>
+                                    <button
+                                        onClick={handleCloseAfterComplete}
+                                        className="px-8 py-3 bg-brand-primary text-brand-bg font-bold rounded-xl shadow-lg shadow-brand-primary/20 hover:bg-brand-secondary transition-all active:scale-95"
+                                    >
+                                        Return to Dashboard
+                                    </button>
+                                </div>
                             </div>
-                            <h2 className="text-3xl font-bold text-brand-textPrimary">Consultation Completed!</h2>
-                            <p className="text-brand-textSecondary text-lg max-w-md text-center">
-                                You have successfully completed the consultation for <span className="font-bold text-brand-textPrimary">{patient.name}</span>.
-                            </p>
-                            <div className="flex space-x-4 mt-8">
-                                <button
-                                    onClick={() => setIsConsultationComplete(false)}
-                                    className="px-6 py-3 bg-brand-surface border border-brand-border text-brand-textPrimary font-bold rounded-xl hover:bg-brand-bg transition-colors"
-                                >
-                                    Back to Profile
-                                </button>
-                                <button
-                                    onClick={handleCloseAfterComplete}
-                                    className="px-8 py-3 bg-brand-primary text-brand-bg font-bold rounded-xl shadow-lg shadow-brand-primary/20 hover:bg-brand-secondary transition-all active:scale-95"
-                                >
-                                    Return to Dashboard
-                                </button>
-                            </div>
-                        </div>
-                    ) : (
-                        <>
+                        ) : (
+                            <>
 
-                            {activeTab === 'timeline' && (
-                                <TimelineContainer patientId={patient.id} />
-                            )}
+                                {activeTab === 'timeline' && (
+                                    <TimelineContainer patientId={patient.id} />
+                                )}
 
-                            {activeTab === 'followups' && (
-                                <PatientFollowUps patientId={patient.id} />
-                            )}
+                                {activeTab === 'followups' && (
+                                    <PatientFollowUps patientId={patient.id} />
+                                )}
 
-                            {activeTab === 'overview' && (
-                                (() => {
-                                    const getLatest = (typeKey: string) => {
-                                        if (!dashboardData?.vitals || !Array.isArray(dashboardData.vitals)) return null;
-                                        return dashboardData.vitals.find((v: any) => {
-                                            const t = (v.vital_type || v.vital_name || v.type || '').toLowerCase();
-                                            if (typeKey === 'bp') return t.includes('blood') || t.includes('bp');
-                                            if (typeKey === 'hr') return t.includes('heart') || t.includes('pulse') || t.includes('hr');
-                                            if (typeKey === 'temp') return t.includes('temp');
-                                            if (typeKey === 'weight') return t.includes('weight') || t.includes('wt');
-                                            return false;
-                                        });
-                                    };
+                                {activeTab === 'overview' && (
+                                    (() => {
+                                        const getLatest = (typeKey: string) => {
+                                            if (!dashboardData?.vitals || !Array.isArray(dashboardData.vitals)) return null;
+                                            return dashboardData.vitals.find((v: any) => {
+                                                const t = (v.vital_type || v.vital_name || v.type || '').toLowerCase();
+                                                if (typeKey === 'bp') return t.includes('blood') || t.includes('bp');
+                                                if (typeKey === 'hr') return t.includes('heart') || t.includes('pulse') || t.includes('hr');
+                                                if (typeKey === 'temp') return t.includes('temp');
+                                                if (typeKey === 'weight') return t.includes('weight') || t.includes('wt');
+                                                return false;
+                                            });
+                                        };
 
-                                    const latestBp = getLatest('bp');
-                                    const latestHr = getLatest('hr');
-                                    const latestTemp = getLatest('temp');
-                                    const latestWeight = getLatest('weight');
+                                        const latestBp = getLatest('bp');
+                                        const latestHr = getLatest('hr');
+                                        const latestTemp = getLatest('temp');
+                                        const latestWeight = getLatest('weight');
 
-                                    const bpDisplay = latestBp ? `${latestBp.vital_value || latestBp.value} ${latestBp.unit || 'mmHg'}` : '110/80 mmHg';
-                                    const hrDisplay = latestHr ? `${latestHr.vital_value || latestHr.value} ${latestHr.unit || 'bpm'}` : '87 bpm';
-                                    const tempDisplay = latestTemp ? `${latestTemp.vital_value || latestTemp.value} ${latestTemp.unit || '°F'}` : '99 °F';
-                                    const weightDisplay = latestWeight ? `${latestWeight.vital_value || latestWeight.value} ${latestWeight.unit || 'kg'}` : '70 kg';
+                                        const bpDisplay = latestBp ? `${latestBp.vital_value || latestBp.value} ${latestBp.unit || 'mmHg'}` : '110/80 mmHg';
+                                        const hrDisplay = latestHr ? `${latestHr.vital_value || latestHr.value} ${latestHr.unit || 'bpm'}` : '87 bpm';
+                                        const tempDisplay = latestTemp ? `${latestTemp.vital_value || latestTemp.value} ${latestTemp.unit || '°F'}` : '99 °F';
+                                        const weightDisplay = latestWeight ? `${latestWeight.vital_value || latestWeight.value} ${latestWeight.unit || 'kg'}` : '70 kg';
 
-                                    const nextAppt = patientAppointments[0];
-                                    const conditionsList = dashboardData?.medicalHistory || [];
-                                    const allergiesList = dashboardData?.allergies || [];
-                                    const medsList = dashboardData?.ongoingTreatments || [];
+                                        const nextAppt = patientAppointments[0];
+                                        const conditionsList = dashboardData?.medicalHistory || [];
+                                        const allergiesList = dashboardData?.allergies || [];
+                                        const medsList = dashboardData?.ongoingTreatments || [];
 
-                                    return (
-                                        <div className="max-w-[1600px] mx-auto w-full space-y-5">
-                                            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-                                                <div className="lg:col-span-9 bg-white border border-slate-200/80 rounded-2xl p-5 shadow-xs flex flex-col justify-between">
-                                                    <div className="flex items-start justify-between gap-3">
-                                                        <div>
-                                                            <p className="text-xs font-medium text-sky-600">
-                                                                {(patient as any).uhid || (patient as any).patient_uid || patient.id}
-                                                            </p>
-                                                            <h2 className="text-2xl font-bold text-slate-900 mt-0.5">{patient.name}</h2>
+                                        return (
+                                            <div className="max-w-[1600px] mx-auto w-full space-y-5">
+                                                <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+                                                    <div className="lg:col-span-9 bg-white border border-slate-200/80 rounded-2xl p-5 shadow-xs flex flex-col justify-between">
+                                                        <div className="flex items-start justify-between gap-3">
+                                                            <div>
+                                                                <p className="text-xs font-medium text-sky-600">
+                                                                    {(patient as any).uhid || (patient as any).patient_uid || patient.id}
+                                                                </p>
+                                                                <h2 className="text-2xl font-bold text-slate-900 mt-0.5">{patient.name}</h2>
+                                                            </div>
+                                                            <span className="px-3 py-1 rounded-full text-xs font-semibold bg-amber-50 text-amber-800 border border-amber-200">
+                                                                {patient.status || 'Active'}
+                                                            </span>
                                                         </div>
-                                                        <span className="px-3 py-1 rounded-full text-xs font-semibold bg-amber-50 text-amber-800 border border-amber-200">
-                                                            {patient.status || 'Active'}
-                                                        </span>
-                                                    </div>
 
-                                                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 py-4 border-y border-slate-100 my-3">
-                                                        <div>
-                                                            <p className="text-[11px] text-slate-400">Gender</p>
-                                                            <p className="text-sm font-semibold text-slate-900 mt-0.5">{patient.gender || 'N/A'}</p>
+                                                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 py-4 border-y border-slate-100 my-3">
+                                                            <div>
+                                                                <p className="text-[11px] text-slate-400">Gender</p>
+                                                                <p className="text-sm font-semibold text-slate-900 mt-0.5">{patient.gender || 'N/A'}</p>
+                                                            </div>
+                                                            <div>
+                                                                <p className="text-[11px] text-slate-400">Age</p>
+                                                                <p className="text-sm font-semibold text-slate-900 mt-0.5">{patient.age ? `${patient.age}` : 'N/A'}</p>
+                                                            </div>
+                                                            <div>
+                                                                <p className="text-[11px] text-slate-400">Referral Doctor</p>
+                                                                <p className="text-sm font-semibold text-slate-900 mt-0.5 truncate">
+                                                                    {(patient as any).referralDoctor || (patient as any).referral_doctor || 'Direct'}
+                                                                </p>
+                                                            </div>
+                                                            <div>
+                                                                <p className="text-[11px] text-slate-400">Last Visit</p>
+                                                                <p className="text-sm font-semibold text-slate-900 mt-0.5">
+                                                                    {nextAppt?.date || (patient.registrationDate ? new Date(patient.registrationDate).toLocaleDateString() : 'N/A')}
+                                                                </p>
+                                                            </div>
                                                         </div>
-                                                        <div>
-                                                            <p className="text-[11px] text-slate-400">Age</p>
-                                                            <p className="text-sm font-semibold text-slate-900 mt-0.5">{patient.age ? `${patient.age}` : 'N/A'}</p>
-                                                        </div>
-                                                        <div>
-                                                            <p className="text-[11px] text-slate-400">Referral Doctor</p>
-                                                            <p className="text-sm font-semibold text-slate-900 mt-0.5 truncate">
-                                                                {(patient as any).referralDoctor || (patient as any).referral_doctor || 'Direct'}
-                                                            </p>
-                                                        </div>
-                                                        <div>
-                                                            <p className="text-[11px] text-slate-400">Last Visit</p>
-                                                            <p className="text-sm font-semibold text-slate-900 mt-0.5">
-                                                                {nextAppt?.date || (patient.registrationDate ? new Date(patient.registrationDate).toLocaleDateString() : 'N/A')}
-                                                            </p>
-                                                        </div>
-                                                    </div>
 
-                                                    <div
-                                                        onClick={() => {
-                                                            const next = !isHistoryModalOpen;
-                                                            setIsHistoryModalOpen(next);
-                                                            if (next) {
-                                                                billingApi.getLedger({ search: patient.name }).then((res) => {
-                                                                    if (res.success) setPatientBills(res.data || []);
-                                                                }).catch(() => {});
-                                                            }
-                                                        }}
-                                                        className="bg-slate-50 hover:bg-slate-100 rounded-xl px-3.5 py-2.5 text-xs text-slate-600 flex items-center justify-between cursor-pointer transition-colors"
-                                                    >
-                                                        <span className="truncate">
-                                                            {conditionsList[0]?.condition
-                                                                ? `Active note: ${conditionsList[0].condition}`
-                                                                : `Registered on ${patient.registrationDate ? new Date(patient.registrationDate).toLocaleDateString() : 'clinic record'}`}
-                                                        </span>
-                                                        <ChevronRight className={`w-4 h-4 text-slate-400 shrink-0 transition-transform ${isHistoryModalOpen ? 'rotate-90' : ''}`} />
-                                                    </div>
+                                                        <div
+                                                            onClick={() => {
+                                                                const next = !isHistoryModalOpen;
+                                                                setIsHistoryModalOpen(next);
+                                                                if (next) {
+                                                                    billingApi.getLedger({ search: patient.name }).then((res) => {
+                                                                        if (res.success) setPatientBills(res.data || []);
+                                                                    }).catch(() => { });
+                                                                }
+                                                            }}
+                                                            className="bg-slate-50 hover:bg-slate-100 rounded-xl px-3.5 py-2.5 text-xs text-slate-600 flex items-center justify-between cursor-pointer transition-colors"
+                                                        >
+                                                            <span className="truncate">
+                                                                {conditionsList[0]?.condition
+                                                                    ? `Active note: ${conditionsList[0].condition}`
+                                                                    : `Registered on ${patient.registrationDate ? new Date(patient.registrationDate).toLocaleDateString() : 'clinic record'}`}
+                                                            </span>
+                                                            <ChevronRight className={`w-4 h-4 text-slate-400 shrink-0 transition-transform ${isHistoryModalOpen ? 'rotate-90' : ''}`} />
+                                                        </div>
 
-                                                    
+
                                                         <div className="mt-3 pt-3 border-t border-slate-100 space-y-4 text-xs">
                                                             <div>
                                                                 <h4 className="font-semibold text-slate-800 mb-1.5">OP Visits &amp; Appointments ({patientAppointments.length})</h4>
@@ -870,365 +868,365 @@ export const PatientProfile: React.FC<PatientProfileProps> = ({ patient: initial
                                                                 )}
                                                             </div>
                                                         </div>
-                                                </div>
-
-                                                <div className="lg:col-span-3 bg-white border border-slate-200/80 rounded-2xl p-5 shadow-xs flex flex-col justify-between">
-                                                    <div className="flex items-center gap-2 text-sm font-semibold text-slate-900">
-                                                        <Calendar className="w-4 h-4 text-slate-500" />
-                                                        <span>Upcoming Appointment</span>
                                                     </div>
-                                                    {nextAppt ? (
-                                                        <div className="my-3 space-y-2">
-                                                            <div className="flex items-center justify-between text-xs">
-                                                                <span className="text-slate-500">{nextAppt.date}</span>
-                                                                <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 font-medium">
-                                                                    {nextAppt.status || 'Confirmed'}
-                                                                </span>
-                                                            </div>
-                                                            <p className="text-lg font-bold text-slate-900">{nextAppt.time || 'Scheduled'}</p>
-                                                            <p className="text-xs text-slate-600">{nextAppt.type || nextAppt.reason || 'Consultation'}</p>
+
+                                                    <div className="lg:col-span-3 bg-white border border-slate-200/80 rounded-2xl p-5 shadow-xs flex flex-col justify-between">
+                                                        <div className="flex items-center gap-2 text-sm font-semibold text-slate-900">
+                                                            <Calendar className="w-4 h-4 text-slate-500" />
+                                                            <span>Upcoming Appointment</span>
                                                         </div>
-                                                    ) : (
-                                                        <div className="my-4 text-xs text-slate-400">No upcoming appointment scheduled.</div>
-                                                    )}
-                                                    <button
-                                                        type="button"
-                                                        onClick={() => setIsBookingModalOpen(true)}
-                                                        className="w-full py-2 rounded-full bg-slate-100 hover:bg-slate-200 text-xs font-semibold text-slate-800"
-                                                    >
-                                                        {nextAppt ? 'Reschedule' : 'Book Appointment'}
-                                                    </button>
-                                                </div>
-                                            </div>
-
-
-                                            <PatientClinicalSheet
-                                                patient={patient}
-                                                dashboardData={dashboardData}
-                                                onSaved={onPatientUpdate}
-                                            />
-
-                                            {/* Ongoing Treatments & Packages (Order + Complete w/ Cascade Toast) */}
-                                            <div className="space-y-2">
-                                                {(() => {
-                                                    const r = String(userRole || '').toLowerCase();
-                                                    const canEditTreatments = r === 'doctor' || r.includes('nurse') || r.includes('lab');
-                                                    return (
-                                                        <>
-                                                            {canEditTreatments && (
-                                                                <div className="flex justify-end">
-                                                                    <button
-                                                                        type="button"
-                                                                        onClick={() => setIsOrderTreatmentOpen(true)}
-                                                                        className="px-3.5 py-2 rounded-xl bg-brand-primary hover:bg-sky-700 text-white text-xs font-bold flex items-center gap-1.5 shadow-xs cursor-pointer"
-                                                                    >
-                                                                        <Plus size={14} /> Order Package / Treatment / Add-On
-                                                                    </button>
+                                                        {nextAppt ? (
+                                                            <div className="my-3 space-y-2">
+                                                                <div className="flex items-center justify-between text-xs">
+                                                                    <span className="text-slate-500">{nextAppt.date}</span>
+                                                                    <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 font-medium">
+                                                                        {nextAppt.status || 'Confirmed'}
+                                                                    </span>
                                                                 </div>
-                                                            )}
-                                                            <TreatmentsWidget
-                                                                treatments={dashboardData?.ongoingTreatments}
-                                                                patientId={patient.id}
-                                                                canEdit={canEditTreatments}
-                                                                onTreatmentUpdated={fetchDashboardMetrics}
-                                                            />
-                                                        </>
-                                                    );
-                                                })()}
-                                            </div>
-
-                                            <OrderTreatmentModal
-                                                isOpen={isOrderTreatmentOpen}
-                                                onClose={() => setIsOrderTreatmentOpen(false)}
-                                                patientId={patient.id}
-                                                patientName={patient.name}
-                                                existingTreatments={dashboardData?.ongoingTreatments || []}
-                                                onCreated={fetchDashboardMetrics}
-                                            />
-
-                                        </div>
-                                    );
-                                })()
-                            )}
-
-                            {activeTab === 'consultation' && (
-                                <UnifiedConsultationPad
-                                    patientId={patient.id}
-                                    userRole={userRole}
-                                    existingNote={consultationNote}
-                                    historyNotes={historyNotes}
-                                    onSaveComplete={() => {
-                                        // Refresh notes list
-                                        api.getClinicalNotes(patient.id).then((res: any) => {
-                                            setHistoryNotes(res?.data || []);
-                                        }).catch(() => {});
-                                        // Auto-refresh documents list after a short delay 
-                                        // (PDF generation is async, give it a few seconds)
-                                        fetchPatientDocuments();
-                                        setTimeout(() => fetchPatientDocuments(), 3000);
-                                        setTimeout(() => fetchPatientDocuments(), 8000);
-                                    }}
-                                    onConsultationComplete={onCompleteConsultation}
-                                />
-                            )}
-
-
-
-
-
-
-
-                            {activeTab === 'appointments' && (
-                                <div className="bg-brand-surface p-6 rounded-2xl border border-brand-border shadow-sm">
-                                    <div className="flex justify-between items-center mb-6">
-                                        <h3 className="font-bold text-brand-textPrimary flex items-center">
-                                            <Calendar size={18} className="mr-2 text-brand-primary" /> Appointment History
-                                        </h3>
-                                        <button
-                                            onClick={() => setIsBookingModalOpen(true)}
-                                            className="px-4 py-2 bg-brand-primary text-brand-bg text-xs font-bold rounded-lg hover:bg-brand-secondary transition-colors flex items-center shadow-sm"
-                                        >
-                                            <Plus size={14} className="mr-1" /> Book New
-                                        </button>
-                                    </div>
-                                    <div className="space-y-4">
-                                        {patientAppointments.map((appt) => (
-                                            <div key={appt.id} className="flex items-center justify-between p-4 border border-brand-border rounded-xl hover:bg-brand-bg transition-colors">
-                                                <div className="flex items-center space-x-4">
-                                                    <div className={`w-12 h-12 rounded-xl flex flex-col items-center justify-center border ${appt.status === 'Scheduled' ? 'bg-brand-primary/10 border-brand-primary/20 text-brand-primary' : 'bg-brand-bg border-brand-border text-brand-textSecondary'}`}>
-                                                        <span className="text-xs font-bold uppercase">{new Date(appt.date!).toLocaleString('default', { month: 'short' })}</span>
-                                                        <span className="text-lg font-bold">{new Date(appt.date!).getDate()}</span>
-                                                    </div>
-                                                    <div>
-                                                        <p className="font-bold text-brand-textPrimary">{appt.type}</p>
-                                                        <p className="text-xs text-brand-textSecondary flex items-center mt-1">
-                                                            <Clock size={12} className="mr-1" /> {appt.time} • {appt.doctorName}
-                                                        </p>
-                                                    </div>
-                                                </div>
-                                                <div className="flex items-center space-x-4">
-                                                    <span className={`px-3 py-1 rounded-full text-xs font-bold ${appt.status === 'Scheduled' ? 'bg-brand-primary/10 text-brand-primary border border-brand-primary/20' :
-                                                        appt.status === 'Canceled' ? 'bg-red-50 text-red-500 border border-red-100' :
-                                                            'bg-brand-success/10 text-brand-success border border-brand-success/20'
-                                                        }`}>
-                                                        {appt.status}
-                                                    </span>
-                                                    {appt.status === 'Scheduled' && (
-                                                        <button className="text-brand-textSecondary hover:text-brand-error transition-colors">
-                                                            <X size={18} />
+                                                                <p className="text-lg font-bold text-slate-900">{nextAppt.time || 'Scheduled'}</p>
+                                                                <p className="text-xs text-slate-600">{nextAppt.type || nextAppt.reason || 'Consultation'}</p>
+                                                            </div>
+                                                        ) : (
+                                                            <div className="my-4 text-xs text-slate-400">No upcoming appointment scheduled.</div>
+                                                        )}
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => setIsBookingModalOpen(true)}
+                                                            className="w-full py-2 rounded-full bg-slate-100 hover:bg-slate-200 text-xs font-semibold text-slate-800"
+                                                        >
+                                                            {nextAppt ? 'Reschedule' : 'Book Appointment'}
                                                         </button>
-                                                    )}
+                                                    </div>
                                                 </div>
+
+
+                                                <PatientClinicalSheet
+                                                    patient={patient}
+                                                    dashboardData={dashboardData}
+                                                    onSaved={onPatientUpdate}
+                                                />
+
+                                                {/* Ongoing Treatments & Packages (Order + Complete w/ Cascade Toast) */}
+                                                <div className="space-y-2">
+                                                    {(() => {
+                                                        const r = String(userRole || '').toLowerCase();
+                                                        const canEditTreatments = r === 'doctor' || r.includes('nurse') || r.includes('lab');
+                                                        return (
+                                                            <>
+                                                                {canEditTreatments && (
+                                                                    <div className="flex justify-end">
+                                                                        <button
+                                                                            type="button"
+                                                                            onClick={() => setIsOrderTreatmentOpen(true)}
+                                                                            className="px-3.5 py-2 rounded-xl bg-brand-primary hover:bg-sky-700 text-white text-xs font-bold flex items-center gap-1.5 shadow-xs cursor-pointer"
+                                                                        >
+                                                                            <Plus size={14} /> Order Package / Treatment / Add-On
+                                                                        </button>
+                                                                    </div>
+                                                                )}
+                                                                <TreatmentsWidget
+                                                                    treatments={dashboardData?.ongoingTreatments}
+                                                                    patientId={patient.id}
+                                                                    canEdit={canEditTreatments}
+                                                                    onTreatmentUpdated={fetchDashboardMetrics}
+                                                                />
+                                                            </>
+                                                        );
+                                                    })()}
+                                                </div>
+
+                                                <OrderTreatmentModal
+                                                    isOpen={isOrderTreatmentOpen}
+                                                    onClose={() => setIsOrderTreatmentOpen(false)}
+                                                    patientId={patient.id}
+                                                    patientName={patient.name}
+                                                    existingTreatments={dashboardData?.ongoingTreatments || []}
+                                                    onCreated={fetchDashboardMetrics}
+                                                />
+
                                             </div>
-                                        ))}
-                                    </div>
-                                </div>
-                            )}
+                                        );
+                                    })()
+                                )}
+
+                                {activeTab === 'consultation' && (
+                                    <UnifiedConsultationPad
+                                        patientId={patient.id}
+                                        userRole={userRole}
+                                        existingNote={consultationNote}
+                                        historyNotes={historyNotes}
+                                        onSaveComplete={() => {
+                                            // Refresh notes list
+                                            api.getClinicalNotes(patient.id).then((res: any) => {
+                                                setHistoryNotes(res?.data || []);
+                                            }).catch(() => { });
+                                            // Auto-refresh documents list after a short delay 
+                                            // (PDF generation is async, give it a few seconds)
+                                            fetchPatientDocuments();
+                                            setTimeout(() => fetchPatientDocuments(), 3000);
+                                            setTimeout(() => fetchPatientDocuments(), 8000);
+                                        }}
+                                        onConsultationComplete={onCompleteConsultation}
+                                    />
+                                )}
 
 
 
-                            {activeTab === 'documents' && (
-                                <div className="bg-brand-surface p-6 rounded-2xl border border-brand-border shadow-sm">
-                                    <div className="flex justify-between items-center mb-6">
-                                        <h3 className="font-bold text-brand-textPrimary flex items-center">
-                                            <FileText size={18} className="mr-2 text-brand-primary" /> Patient Documents
-                                        </h3>
-                                        <div className="flex items-center space-x-3">
-                                            <select
-                                                value={docTypeToUpload}
-                                                onChange={(e) => setDocTypeToUpload(e.target.value)}
-                                                className="text-sm border border-brand-border rounded-lg px-3 py-2 outline-none focus:border-brand-primary"
-                                                disabled={uploadingDoc}
-                                            >
-                                                <option value="prescription">Prescription</option>
-                                                <option value="lab-report">Lab Report</option>
-                                                <option value="scan-imaging">Scan/Imaging</option>
-                                                <option value="clinical-note">Clinical Note</option>
-                                                <option value="consent-form">Consent Form</option>
-                                                <option value="other">Other</option>
-                                            </select>
-                                            <input
-                                                type="file"
-                                                ref={fileInputRef}
-                                                hidden
-                                                onChange={handleFileSelect}
-                                                accept=".pdf,.jpg,.jpeg,.png,.doc,.docx"
-                                            />
+
+
+
+
+                                {activeTab === 'appointments' && (
+                                    <div className="bg-brand-surface p-6 rounded-2xl border border-brand-border shadow-sm">
+                                        <div className="flex justify-between items-center mb-6">
+                                            <h3 className="font-bold text-brand-textPrimary flex items-center">
+                                                <Calendar size={18} className="mr-2 text-brand-primary" /> Appointment History
+                                            </h3>
                                             <button
-                                                onClick={() => fileInputRef.current?.click()}
-                                                disabled={uploadingDoc}
-                                                className="px-4 py-2 bg-brand-primary text-brand-bg text-xs font-bold rounded-lg hover:bg-brand-secondary transition-colors flex items-center shadow-sm disabled:opacity-50"
+                                                onClick={() => setIsBookingModalOpen(true)}
+                                                className="px-4 py-2 bg-brand-primary text-brand-bg text-xs font-bold rounded-lg hover:bg-brand-secondary transition-colors flex items-center shadow-sm"
                                             >
-                                                <Upload size={14} className="mr-1" /> {uploadingDoc ? 'Uploading...' : 'Upload Document'}
+                                                <Plus size={14} className="mr-1" /> Book New
                                             </button>
                                         </div>
-                                    </div>
-                                    <div className="space-y-6 mt-4">
-                                        {patientDocuments.length === 0 && (
-                                            <div className="col-span-2 text-center py-8 text-brand-textSecondary text-sm">
-                                                No documents uploaded yet.
-                                            </div>
-                                        )}
-                                        {(() => {
-                                            const groupedDocuments = patientDocuments.reduce((acc, doc) => {
-                                                const type = doc.type || 'Other';
-                                                if (!acc[type]) acc[type] = [];
-                                                acc[type].push(doc);
-                                                return acc;
-                                            }, {} as Record<string, any[]>);
-
-                                            return Object.entries(groupedDocuments).map(([type, docs]: [string, any[]]) => (
-                                                <div key={type} className="mb-6">
-                                                    <h4 className="text-sm font-bold text-brand-textPrimary mb-3 uppercase tracking-wider flex items-center gap-2">
-                                                        {type.toLowerCase().includes('prescription') ? <Pill size={16} className="text-brand-primary" /> : 
-                                                         type.toLowerCase().includes('report') ? <FileText size={16} className="text-brand-primary" /> :
-                                                         <FileText size={16} className="text-brand-textSecondary" />}
-                                                        {type}
-                                                    </h4>
-                                                    <div className="grid grid-cols-2 gap-4">
-                                                        {docs.map((doc: any) => (
-                                                            <div key={doc.id} className="p-4 border border-brand-border rounded-xl hover:bg-brand-bg transition-colors flex items-center justify-between group">
-                                                                <div className="flex items-center space-x-3">
-                                                                    <div className="w-10 h-10 rounded-lg bg-brand-primary/10 text-brand-primary flex items-center justify-center border border-brand-primary/20">
-                                                                        <FileText size={20} />
-                                                                    </div>
-                                                                    <div>
-                                                                        <div className="flex items-center gap-2">
-                                                                            <p className="text-sm font-bold text-brand-textPrimary truncate max-w-[150px]">{doc.name}</p>
-                                                                            {(doc.status === 'pending' || doc.generation_status === 'pending') && (
-                                                                                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[10px] font-semibold bg-amber-100 text-amber-800 rounded-full animate-pulse">
-                                                                                    <Loader2 size={10} className="animate-spin" />
-                                                                                    Generating...
-                                                                                </span>
-                                                                            )}
-                                                                        </div>
-                                                                        <p className="text-xs text-brand-textSecondary">{doc.uploadDate}</p>
-                                                                    </div>
-                                                                </div>
-                                                                <div className="flex space-x-2 opacity-0 group-hover:opacity-100 transition-opacity">
-                                                                    <button
-                                                                        onClick={async () => {
-                                                                            const isPending = doc.status === 'pending' || doc.generation_status === 'pending';
-                                                                            if (isPending) {
-                                                                                toast('Document is still being generated. Please give it a few moments...');
-                                                                                fetchPatientDocuments();
-                                                                                return;
-                                                                            }
-
-                                                                            let url = doc.url;
-                                                                            try {
-                                                                                const res = await api.getSecureAssetUrl(doc.id);
-                                                                                if (res.success && res.data?.url) {
-                                                                                    url = res.data.url;
-                                                                                } else if ((res as any)?.pending) {
-                                                                                    toast('Document is being prepared in storage. Please wait a moment...');
-                                                                                    setTimeout(fetchPatientDocuments, 2500);
-                                                                                    return;
-                                                                                }
-                                                                            } catch (e) {}
-
-                                                                            if (url && url !== '#') {
-                                                                                setPreviewDoc({...doc, url});
-                                                                            } else {
-                                                                                toast('Preview not available. Document may still be generating.');
-                                                                                setTimeout(fetchPatientDocuments, 2000);
-                                                                            }
-                                                                        }}
-                                                                        className="px-3 py-1.5 bg-brand-primary/10 text-brand-primary text-xs font-bold rounded-lg hover:bg-brand-primary hover:text-white transition-colors"
-                                                                        title="Open Document"
-                                                                    >
-                                                                        Open
-                                                                    </button>
-                                                                    <button
-                                                                        onClick={async () => {
-                                                                            const isPending = doc.status === 'pending' || doc.generation_status === 'pending';
-                                                                            if (isPending) {
-                                                                                toast('Document is still being generated. Please give it a few moments...');
-                                                                                fetchPatientDocuments();
-                                                                                return;
-                                                                            }
-
-                                                                            let url = doc.url;
-                                                                            try {
-                                                                                const res = await api.getSecureAssetUrl(doc.id);
-                                                                                if (res.success && res.data?.url) {
-                                                                                    url = res.data.url;
-                                                                                } else if ((res as any)?.pending) {
-                                                                                    toast('Document is being prepared in storage. Please wait a moment...');
-                                                                                    setTimeout(fetchPatientDocuments, 2500);
-                                                                                    return;
-                                                                                }
-                                                                            } catch (e) {}
-
-                                                                            if (url && url !== '#') {
-                                                                                window.open(url, '_blank');
-                                                                            } else {
-                                                                                toast('Download not available for this document.');
-                                                                            }
-                                                                        }}
-                                                                        className="p-2 text-brand-textSecondary hover:text-brand-primary transition-colors"
-                                                                        title="View/Download"
-                                                                    >
-                                                                        <Download size={18} />
-                                                                    </button>
-                                                                    <button
-                                                                        onClick={async () => {
-                                                                            const reason = prompt('Please enter a reason for unlinking this document (e.g., "Assigned to wrong patient"):');
-                                                                            if (reason === null) return; // User cancelled
-                                                                            if (reason.trim() === '') {
-                                                                                toast.error('A reason is required to unlink a document.');
-                                                                                return;
-                                                                            }
-                                                                            
-                                                                            if (confirm('Are you sure you want to remove this document from the patient? It will be sent back to Pending Files.')) {
-                                                                                try {
-                                                                                    await api.unlinkDocument(doc.id, reason);
-                                                                                    toast.success('Document unlinked successfully.');
-                                                                                    fetchPatientDocuments(); // refresh list
-                                                                                } catch (err: any) {
-                                                                                    toast.error(err.message || 'Failed to unlink document.');
-                                                                                }
-                                                                            }
-                                                                        }}
-                                                                        className="p-2 text-brand-textSecondary hover:text-brand-warning transition-colors"
-                                                                        title="Remove from Patient:opdesk_Patient (Unlink)"
-                                                                    >
-                                                                        <X size={18} />
-                                                                    </button>
-                                                                    <button
-                                                                        onClick={async () => {
-                                                                            if (confirm('WARNING: Are you sure you want to permanently delete this document? This cannot be undone.')) {
-                                                                                try {
-                                                                                    await api.deleteDocument(doc.id);
-                                                                                    toast.success('Document deleted successfully.');
-                                                                                    fetchPatientDocuments(); // refresh list
-                                                                                } catch (err: any) {
-                                                                                    toast.error(err.message || 'Failed to delete document.');
-                                                                                }
-                                                                            }
-                                                                        }}
-                                                                        className="p-2 text-brand-textSecondary hover:text-brand-error transition-colors"
-                                                                        title="Delete Permanently"
-                                                                    >
-                                                                        <Trash2 size={18} />
-                                                                    </button>
-                                                                </div>
-                                                            </div>
-                                                        ))}
+                                        <div className="space-y-4">
+                                            {patientAppointments.map((appt) => (
+                                                <div key={appt.id} className="flex items-center justify-between p-4 border border-brand-border rounded-xl hover:bg-brand-bg transition-colors">
+                                                    <div className="flex items-center space-x-4">
+                                                        <div className={`w-12 h-12 rounded-xl flex flex-col items-center justify-center border ${appt.status === 'Scheduled' ? 'bg-brand-primary/10 border-brand-primary/20 text-brand-primary' : 'bg-brand-bg border-brand-border text-brand-textSecondary'}`}>
+                                                            <span className="text-xs font-bold uppercase">{new Date(appt.date!).toLocaleString('default', { month: 'short' })}</span>
+                                                            <span className="text-lg font-bold">{new Date(appt.date!).getDate()}</span>
+                                                        </div>
+                                                        <div>
+                                                            <p className="font-bold text-brand-textPrimary">{appt.type}</p>
+                                                            <p className="text-xs text-brand-textSecondary flex items-center mt-1">
+                                                                <Clock size={12} className="mr-1" /> {appt.time} • {appt.doctorName}
+                                                            </p>
+                                                        </div>
+                                                    </div>
+                                                    <div className="flex items-center space-x-4">
+                                                        <span className={`px-3 py-1 rounded-full text-xs font-bold ${appt.status === 'Scheduled' ? 'bg-brand-primary/10 text-brand-primary border border-brand-primary/20' :
+                                                            appt.status === 'Canceled' ? 'bg-red-50 text-red-500 border border-red-100' :
+                                                                'bg-brand-success/10 text-brand-success border border-brand-success/20'
+                                                            }`}>
+                                                            {appt.status}
+                                                        </span>
+                                                        {appt.status === 'Scheduled' && (
+                                                            <button className="text-brand-textSecondary hover:text-brand-error transition-colors">
+                                                                <X size={18} />
+                                                            </button>
+                                                        )}
                                                     </div>
                                                 </div>
-                                            ));
-                                        })()}
+                                            ))}
+                                        </div>
                                     </div>
-                                </div>
-                            )}
+                                )}
 
-                        </>
-                    )}
-                </div>
+
+
+                                {activeTab === 'documents' && (
+                                    <div className="bg-brand-surface p-6 rounded-2xl border border-brand-border shadow-sm">
+                                        <div className="flex justify-between items-center mb-6">
+                                            <h3 className="font-bold text-brand-textPrimary flex items-center">
+                                                <FileText size={18} className="mr-2 text-brand-primary" /> Patient Documents
+                                            </h3>
+                                            <div className="flex items-center space-x-3">
+                                                <select
+                                                    value={docTypeToUpload}
+                                                    onChange={(e) => setDocTypeToUpload(e.target.value)}
+                                                    className="text-sm border border-brand-border rounded-lg px-3 py-2 outline-none focus:border-brand-primary"
+                                                    disabled={uploadingDoc}
+                                                >
+                                                    <option value="prescription">Prescription</option>
+                                                    <option value="lab-report">Lab Report</option>
+                                                    <option value="scan-imaging">Scan/Imaging</option>
+                                                    <option value="clinical-note">Clinical Note</option>
+                                                    <option value="consent-form">Consent Form</option>
+                                                    <option value="other">Other</option>
+                                                </select>
+                                                <input
+                                                    type="file"
+                                                    ref={fileInputRef}
+                                                    hidden
+                                                    onChange={handleFileSelect}
+                                                    accept=".pdf,.jpg,.jpeg,.png,.doc,.docx"
+                                                />
+                                                <button
+                                                    onClick={() => fileInputRef.current?.click()}
+                                                    disabled={uploadingDoc}
+                                                    className="px-4 py-2 bg-brand-primary text-brand-bg text-xs font-bold rounded-lg hover:bg-brand-secondary transition-colors flex items-center shadow-sm disabled:opacity-50"
+                                                >
+                                                    <Upload size={14} className="mr-1" /> {uploadingDoc ? 'Uploading...' : 'Upload Document'}
+                                                </button>
+                                            </div>
+                                        </div>
+                                        <div className="space-y-6 mt-4">
+                                            {patientDocuments.length === 0 && (
+                                                <div className="col-span-2 text-center py-8 text-brand-textSecondary text-sm">
+                                                    No documents uploaded yet.
+                                                </div>
+                                            )}
+                                            {(() => {
+                                                const groupedDocuments = patientDocuments.reduce((acc, doc) => {
+                                                    const type = doc.type || 'Other';
+                                                    if (!acc[type]) acc[type] = [];
+                                                    acc[type].push(doc);
+                                                    return acc;
+                                                }, {} as Record<string, any[]>);
+
+                                                return Object.entries(groupedDocuments).map(([type, docs]: [string, any[]]) => (
+                                                    <div key={type} className="mb-6">
+                                                        <h4 className="text-sm font-bold text-brand-textPrimary mb-3 uppercase tracking-wider flex items-center gap-2">
+                                                            {type.toLowerCase().includes('prescription') ? <Pill size={16} className="text-brand-primary" /> :
+                                                                type.toLowerCase().includes('report') ? <FileText size={16} className="text-brand-primary" /> :
+                                                                    <FileText size={16} className="text-brand-textSecondary" />}
+                                                            {type}
+                                                        </h4>
+                                                        <div className="grid grid-cols-2 gap-4">
+                                                            {docs.map((doc: any) => (
+                                                                <div key={doc.id} className="p-4 border border-brand-border rounded-xl hover:bg-brand-bg transition-colors flex items-center justify-between group">
+                                                                    <div className="flex items-center space-x-3">
+                                                                        <div className="w-10 h-10 rounded-lg bg-brand-primary/10 text-brand-primary flex items-center justify-center border border-brand-primary/20">
+                                                                            <FileText size={20} />
+                                                                        </div>
+                                                                        <div>
+                                                                            <div className="flex items-center gap-2">
+                                                                                <p className="text-sm font-bold text-brand-textPrimary truncate max-w-[150px]">{doc.name}</p>
+                                                                                {(doc.status === 'pending' || doc.generation_status === 'pending') && (
+                                                                                    <span className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[10px] font-semibold bg-amber-100 text-amber-800 rounded-full animate-pulse">
+                                                                                        <Loader2 size={10} className="animate-spin" />
+                                                                                        Generating...
+                                                                                    </span>
+                                                                                )}
+                                                                            </div>
+                                                                            <p className="text-xs text-brand-textSecondary">{doc.uploadDate}</p>
+                                                                        </div>
+                                                                    </div>
+                                                                    <div className="flex space-x-2 opacity-0 group-hover:opacity-100 transition-opacity">
+                                                                        <button
+                                                                            onClick={async () => {
+                                                                                const isPending = doc.status === 'pending' || doc.generation_status === 'pending';
+                                                                                if (isPending) {
+                                                                                    toast('Document is still being generated. Please give it a few moments...');
+                                                                                    fetchPatientDocuments();
+                                                                                    return;
+                                                                                }
+
+                                                                                let url = doc.url;
+                                                                                try {
+                                                                                    const res = await api.getSecureAssetUrl(doc.id);
+                                                                                    if (res.success && res.data?.url) {
+                                                                                        url = res.data.url;
+                                                                                    } else if ((res as any)?.pending) {
+                                                                                        toast('Document is being prepared in storage. Please wait a moment...');
+                                                                                        setTimeout(fetchPatientDocuments, 2500);
+                                                                                        return;
+                                                                                    }
+                                                                                } catch (e) { }
+
+                                                                                if (url && url !== '#') {
+                                                                                    setPreviewDoc({ ...doc, url });
+                                                                                } else {
+                                                                                    toast('Preview not available. Document may still be generating.');
+                                                                                    setTimeout(fetchPatientDocuments, 2000);
+                                                                                }
+                                                                            }}
+                                                                            className="px-3 py-1.5 bg-brand-primary/10 text-brand-primary text-xs font-bold rounded-lg hover:bg-brand-primary hover:text-white transition-colors"
+                                                                            title="Open Document"
+                                                                        >
+                                                                            Open
+                                                                        </button>
+                                                                        <button
+                                                                            onClick={async () => {
+                                                                                const isPending = doc.status === 'pending' || doc.generation_status === 'pending';
+                                                                                if (isPending) {
+                                                                                    toast('Document is still being generated. Please give it a few moments...');
+                                                                                    fetchPatientDocuments();
+                                                                                    return;
+                                                                                }
+
+                                                                                let url = doc.url;
+                                                                                try {
+                                                                                    const res = await api.getSecureAssetUrl(doc.id);
+                                                                                    if (res.success && res.data?.url) {
+                                                                                        url = res.data.url;
+                                                                                    } else if ((res as any)?.pending) {
+                                                                                        toast('Document is being prepared in storage. Please wait a moment...');
+                                                                                        setTimeout(fetchPatientDocuments, 2500);
+                                                                                        return;
+                                                                                    }
+                                                                                } catch (e) { }
+
+                                                                                if (url && url !== '#') {
+                                                                                    window.open(url, '_blank');
+                                                                                } else {
+                                                                                    toast('Download not available for this document.');
+                                                                                }
+                                                                            }}
+                                                                            className="p-2 text-brand-textSecondary hover:text-brand-primary transition-colors"
+                                                                            title="View/Download"
+                                                                        >
+                                                                            <Download size={18} />
+                                                                        </button>
+                                                                        <button
+                                                                            onClick={async () => {
+                                                                                const reason = prompt('Please enter a reason for unlinking this document (e.g., "Assigned to wrong patient"):');
+                                                                                if (reason === null) return; // User cancelled
+                                                                                if (reason.trim() === '') {
+                                                                                    toast.error('A reason is required to unlink a document.');
+                                                                                    return;
+                                                                                }
+
+                                                                                if (confirm('Are you sure you want to remove this document from the patient? It will be sent back to Pending Files.')) {
+                                                                                    try {
+                                                                                        await api.unlinkDocument(doc.id, reason);
+                                                                                        toast.success('Document unlinked successfully.');
+                                                                                        fetchPatientDocuments(); // refresh list
+                                                                                    } catch (err: any) {
+                                                                                        toast.error(err.message || 'Failed to unlink document.');
+                                                                                    }
+                                                                                }
+                                                                            }}
+                                                                            className="p-2 text-brand-textSecondary hover:text-brand-warning transition-colors"
+                                                                            title="Remove from Patient:opdesk_Patient (Unlink)"
+                                                                        >
+                                                                            <X size={18} />
+                                                                        </button>
+                                                                        <button
+                                                                            onClick={async () => {
+                                                                                if (confirm('WARNING: Are you sure you want to permanently delete this document? This cannot be undone.')) {
+                                                                                    try {
+                                                                                        await api.deleteDocument(doc.id);
+                                                                                        toast.success('Document deleted successfully.');
+                                                                                        fetchPatientDocuments(); // refresh list
+                                                                                    } catch (err: any) {
+                                                                                        toast.error(err.message || 'Failed to delete document.');
+                                                                                    }
+                                                                                }
+                                                                            }}
+                                                                            className="p-2 text-brand-textSecondary hover:text-brand-error transition-colors"
+                                                                            title="Delete Permanently"
+                                                                        >
+                                                                            <Trash2 size={18} />
+                                                                        </button>
+                                                                    </div>
+                                                                </div>
+                                                            ))}
+                                                        </div>
+                                                    </div>
+                                                ));
+                                            })()}
+                                        </div>
+                                    </div>
+                                )}
+
+                            </>
+                        )}
+                    </div>
                 )}
             </div>
-            
+
             {/* Appointment Modal */}
             <BookAppointmentModal
                 isOpen={isBookingModalOpen}
@@ -1268,11 +1266,11 @@ export const PatientProfile: React.FC<PatientProfileProps> = ({ patient: initial
                     <div className="bg-brand-surface w-full max-w-sm rounded-2xl p-6 shadow-xl border border-brand-border animate-scale-in">
                         <div className="flex justify-between items-center mb-4">
                             <h3 className="font-bold text-brand-textPrimary text-lg">Reset Portal Access PIN</h3>
-                                <button onClick={() => { setIsResetPinModalOpen(false); setResetPinSuccess(null); }} className="text-brand-textSecondary hover:text-red-600 hover:bg-red-100 p-1 rounded-full transition-colors">
-                                    <X size={20} />
-                                </button>
+                            <button onClick={() => { setIsResetPinModalOpen(false); setResetPinSuccess(null); }} className="text-brand-textSecondary hover:text-red-600 hover:bg-red-100 p-1 rounded-full transition-colors">
+                                <X size={20} />
+                            </button>
                         </div>
-                        
+
                         {!resetPinSuccess ? (
                             <div className="space-y-4">
                                 <p className="text-sm text-brand-textSecondary">
@@ -1280,16 +1278,16 @@ export const PatientProfile: React.FC<PatientProfileProps> = ({ patient: initial
                                 </p>
                                 <div>
                                     <label className="text-xs font-bold text-brand-textSecondary uppercase block mb-1">Custom PIN (Optional)</label>
-                                    <input 
-                                        type="text" 
-                                        maxLength={4} 
-                                        placeholder="Leave blank to auto-generate" 
-                                        value={newPinInput} 
+                                    <input
+                                        type="text"
+                                        maxLength={4}
+                                        placeholder="Leave blank to auto-generate"
+                                        value={newPinInput}
                                         onChange={(e) => setNewPinInput(e.target.value.replace(/\D/g, ''))}
                                         className="w-full text-sm font-bold text-brand-textPrimary border border-brand-border rounded-lg px-3 py-2 outline-none focus:border-brand-primary"
                                     />
                                 </div>
-                                <button 
+                                <button
                                     onClick={handleResetPin}
                                     disabled={isResettingPin}
                                     className={`w-full py-2.5 bg-brand-primary text-white font-bold rounded-lg shadow-sm hover:bg-brand-secondary transition-all active:scale-95 ${isResettingPin ? 'opacity-50 cursor-not-allowed' : ''}`}
@@ -1310,7 +1308,7 @@ export const PatientProfile: React.FC<PatientProfileProps> = ({ patient: initial
                                     <p className="text-xs font-bold text-brand-textSecondary uppercase mb-1">New Portal PIN</p>
                                     <p className="text-3xl font-black text-brand-primary tracking-widest">{resetPinSuccess}</p>
                                 </div>
-                                <button 
+                                <button
                                     onClick={() => { setIsResetPinModalOpen(false); setResetPinSuccess(null); }}
                                     className="w-full py-2.5 bg-brand-surface border border-brand-border text-brand-textPrimary font-bold rounded-lg hover:bg-brand-bg transition-colors mt-4"
                                 >
@@ -1339,8 +1337,8 @@ export const PatientProfile: React.FC<PatientProfileProps> = ({ patient: initial
                                 >
                                     <Download size={18} />
                                 </button>
-                                <button 
-                                    onClick={() => setPreviewDoc(null)} 
+                                <button
+                                    onClick={() => setPreviewDoc(null)}
                                     className="p-2 text-brand-textSecondary hover:text-red-600 hover:bg-red-100 rounded-lg transition-colors"
                                 >
                                     <X size={20} />
@@ -1357,7 +1355,7 @@ export const PatientProfile: React.FC<PatientProfileProps> = ({ patient: initial
                     </div>
                 </div>
             )}
-            
+
             <DigitalPrescriptionModal
                 isOpen={isDigitalPrescriptionModalOpen}
                 onClose={() => setIsDigitalPrescriptionModalOpen(false)}
@@ -1368,7 +1366,7 @@ export const PatientProfile: React.FC<PatientProfileProps> = ({ patient: initial
                             patient_id: patient.id
                         } as any);
                         toast.success("Prescription generation started! Preparing PDF...");
-                        
+
                         // Immediate fetch to show pending document in list, followed by staged checks
                         setTimeout(fetchPatientDocuments, 1200);
                         setTimeout(fetchPatientDocuments, 4000);
