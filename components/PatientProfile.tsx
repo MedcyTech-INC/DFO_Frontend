@@ -825,17 +825,52 @@ export const PatientProfile: React.FC<PatientProfileProps> = ({ patient: initial
 
 
                                                         <div className="mt-3 pt-3 border-t border-slate-100 space-y-4 text-xs">
+                                                            {(() => {
+                                                                const apptDates = new Set(
+                                                                    patientAppointments.map((a: any) => (a.date ? String(a.date).slice(0, 10) : '')).filter(Boolean)
+                                                                );
+                                                                const billingVisitsMap = new Map<string, any>();
+                                                                patientBills.forEach((b) => {
+                                                                    const d = b.bill_date ? String(b.bill_date).slice(0, 10) : '';
+                                                                    if (!/^\d{4}-\d{2}-\d{2}$/.test(d) || apptDates.has(d)) return;
+                                                                    const amt = Number(b.line_total ?? b.unit_price ?? 0);
+                                                                    const existing = billingVisitsMap.get(d);
+                                                                    if (!existing) {
+                                                                        billingVisitsMap.set(d, {
+                                                                            id: `billing-op-${d}`,
+                                                                            date: d,
+                                                                            time: '09:00',
+                                                                            type: 'OP Consultation',
+                                                                            status: 'Completed',
+                                                                            billCount: 1,
+                                                                            totalAmount: amt,
+                                                                            service: b.service_name || b.category || 'OP Billing',
+                                                                        });
+                                                                    } else {
+                                                                        existing.billCount += 1;
+                                                                        existing.totalAmount += amt;
+                                                                    }
+                                                                });
+                                                                const mergedOpVisits = [
+                                                                    ...patientAppointments,
+                                                                    ...Array.from(billingVisitsMap.values()),
+                                                                ].sort((a: any, b: any) => new Date(b.date || 0).getTime() - new Date(a.date || 0).getTime());
+
+                                                                return (
                                                             <div>
-                                                                <h4 className="font-semibold text-slate-800 mb-1.5">OP Visits &amp; Appointments ({patientAppointments.length})</h4>
-                                                                {patientAppointments.length === 0 ? (
+                                                                <h4 className="font-semibold text-slate-800 mb-1.5">OP Visits &amp; Appointments ({mergedOpVisits.length})</h4>
+                                                                {mergedOpVisits.length === 0 ? (
                                                                     <p className="text-slate-400">No OP visits recorded.</p>
                                                                 ) : (
                                                                     <div className="border border-slate-200 rounded-xl divide-y divide-slate-100">
-                                                                        {patientAppointments.map((a: any, i: number) => (
+                                                                        {mergedOpVisits.map((a: any, i: number) => (
                                                                             <div key={a.id || i} className="px-3 py-2 flex items-center justify-between">
                                                                                 <div>
-                                                                                    <p className="font-medium text-slate-800">{a.type || a.reason || 'OP Consultation'}</p>
-                                                                                    <p className="text-slate-500">{a.date} {a.time || ''}</p>
+                                                                                    <p className="font-medium text-slate-800">
+                                                                                        {a.type || a.reason || 'OP Consultation'}
+                                                                                        {a.billCount ? ` (${a.billCount} bill${a.billCount > 1 ? 's' : ''} • ₹${Number(a.totalAmount || 0).toLocaleString('en-IN')})` : ''}
+                                                                                    </p>
+                                                                                    <p className="text-slate-500">{a.date ? String(a.date).slice(0, 10) : ''} {a.time || ''}</p>
                                                                                 </div>
                                                                                 <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 font-medium">
                                                                                     {a.status || 'Scheduled'}
@@ -845,6 +880,8 @@ export const PatientProfile: React.FC<PatientProfileProps> = ({ patient: initial
                                                                     </div>
                                                                 )}
                                                             </div>
+                                                                );
+                                                            })()}
                                                             <div>
                                                                 <h4 className="font-semibold text-slate-800 mb-1.5">Billing History ({patientBills.length})</h4>
                                                                 {patientBills.length === 0 ? (

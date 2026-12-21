@@ -14,6 +14,7 @@ import { RescheduleModal } from './Modals';
 import { PatientProfile } from './PatientProfile';
 import { Pagination } from './Pagination';
 import { api } from '../services/api';
+import { billingApi } from '../services/billingApi';
 import toast from 'react-hot-toast';
 
 const DEFAULT_PATIENT_PROFILE: Patient = {
@@ -111,7 +112,8 @@ export const AppointmentsView: React.FC<AppointmentsViewProps> = ({ userRole }) 
                     api.getPatients(),
                     api.getLeads(),
                     api.getDoctors(),
-                    api.getDoctorQueue().catch(() => ({ data: [] }))
+                    api.getDoctorQueue().catch(() => ({ data: [] })),
+                    billingApi.getLedger({ scope: showAllBranches ? 'org' : 'branch', month: 'all' }).catch(() => ({ success: false, data: [] }))
                 ]);
 
                 const apptsResult = results[0];
@@ -119,6 +121,7 @@ export const AppointmentsView: React.FC<AppointmentsViewProps> = ({ userRole }) 
                 const leadsResult = results[2];
                 const doctorsResult = results[3];
                 const queueResult = results[4];
+                const billingResult = results[5];
 
                 let queueData: any[] = [];
                 if (queueResult && queueResult.status === 'fulfilled') {
@@ -236,6 +239,72 @@ export const AppointmentsView: React.FC<AppointmentsViewProps> = ({ userRole }) 
                     console.warn("Failed to fetch appointments:opdesk_appointments (API Error)");
                     mapped = [];
                 }
+                // Merge billing-derived OP visits: 1 OP visit per patient per billing date (deduped across multiple bills on the same day)
+                if (billingResult && billingResult.status === 'fulfilled' && billingResult.value?.success) {
+                    const billingRows: any[] = Array.isArray(billingResult.value.data) ? billingResult.value.data : [];
+                    const existingApptKeys = new Set(
+                        mapped.map((a) => `${(a.patientName || '').trim().toLowerCase()}|${a.date}`)
+                    );
+                    const billingByPatientDate = new Map<string, {
+                        date: string;
+                        patientName: string;
+                        patientId: string | null;
+                        branch_code: string | null;
+                        branch_name: string | null;
+                        services: Set<string>;
+                        count: number;
+                        totalAmount: number;
+                    }>();
+
+                    billingRows.forEach((row: any) => {
+                        const rawDate = row.bill_date ? String(row.bill_date).slice(0, 10) : '';
+                        if (!/^\d{4}-\d{2}-\d{2}$/.test(rawDate)) return;
+                        const pName = String(row.patient_name || '').trim();
+                        if (!pName) return;
+                        const key = `${pName.toLowerCase()}|${rawDate}`;
+                        if (existingApptKeys.has(key)) return;
+
+                        const amt = Number(row.line_total ?? row.total ?? row.unit_price ?? row.amount ?? 0);
+                        const svc = String(row.service_name || row.category || 'OP Billing').trim();
+                        const existing = billingByPatientDate.get(key);
+                        if (!existing) {
+                            billingByPatientDate.set(key, {
+                                date: rawDate,
+                                patientName: pName,
+                                patientId: row.patient_id || null,
+                                branch_code: row.branch_code || null,
+                                branch_name: row.branch_name || null,
+                                services: new Set([svc]),
+                                count: 1,
+                                totalAmount: amt,
+                            });
+                        } else {
+                            existing.count += 1;
+                            existing.totalAmount += amt;
+                            if (svc) existing.services.add(svc);
+                            if (!existing.patientId && row.patient_id) existing.patientId = row.patient_id;
+                        }
+                    });
+
+                    const defaultDoc = dbDoctors[0];
+                    const billingVisits: Appointment[] = Array.from(billingByPatientDate.entries()).map(([key, g]) => ({
+                        id: `billing-op-${key}`,
+                        branch_code: g.branch_code,
+                        branch_name: g.branch_name,
+                        patientName: g.patientName,
+                        patientId: g.patientId,
+                        doctorName: defaultDoc?.name || 'OP Desk',
+                        doctorId: defaultDoc?.id || '',
+                        time: '09:00',
+                        date: g.date,
+                        type: 'OP Consultation',
+                        status: 'Completed',
+                        visit_reason: `${g.count} bill${g.count > 1 ? 's' : ''} • ${Array.from(g.services).slice(0, 2).join(', ')} • ₹${g.totalAmount.toLocaleString('en-IN')}`,
+                    } as Appointment));
+
+                    mapped = [...mapped, ...billingVisits];
+                }
+
                 setAppointments(mapped);
             } catch (error) {
                 console.error("Critical error in fetchAppointments:", error);

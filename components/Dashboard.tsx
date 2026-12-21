@@ -553,7 +553,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ onLogout, userRole }) => {
       )}
 
       {/* Sidebar */}
-      <aside className={`w-56 md:w-52 lg:w-60 xl:w-[240px] bg-brand-surface flex-shrink-0 flex flex-col border-r border-brand-border fixed h-full z-50 transition-transform duration-300 ${isMobileMenuOpen ? 'translate-x-0' : '-translate-x-full'} ${isSidebarCollapsed ? 'md:-translate-x-full' : 'md:translate-x-0'}`}>
+      <aside className={`w-64 lg:w-60 xl:w-[240px] bg-brand-surface flex-shrink-0 flex flex-col border-r border-brand-border fixed h-full z-50 transition-transform duration-300 ${isMobileMenuOpen ? 'translate-x-0' : '-translate-x-full'} ${isSidebarCollapsed ? 'lg:-translate-x-full' : 'lg:translate-x-0'}`}>
         <div className="hidden md:flex items-center justify-end px-3 pt-3 pb-1">
           <button
             type="button"
@@ -732,10 +732,10 @@ export const Dashboard: React.FC<DashboardProps> = ({ onLogout, userRole }) => {
       </aside>
 
       {/* Main Content Area */}
-      <main className={`flex-1 overflow-y-auto overflow-x-hidden ${isSidebarCollapsed ? 'md:ml-0' : 'md:ml-52 lg:ml-60 xl:ml-[240px]'} flex flex-col relative z-10 bg-[#F4F5F7] transition-all duration-300`}>
+      <main className={`flex-1 overflow-y-auto overflow-x-hidden pb-20 lg:pb-0 ${isSidebarCollapsed ? 'md:ml-0' : 'md:ml-52 lg:ml-60 xl:ml-[240px]'} flex flex-col relative z-10 bg-[#F4F5F7] transition-all duration-300`}>
         {/* Logo stays inline in header when sidebar is collapsed */}
         {/* Header */}
-        <header className="bg-white border border-[rgba(13,14,16,0.04)] rounded-full mx-4 mt-3 px-4 py-2 flex justify-between items-center flex-shrink-0 gap-2 sm:gap-3 transition-all duration-300">
+        <header className="bg-white border border-[rgba(13,14,16,0.04)] rounded-2xl sm:rounded-full mx-2 sm:mx-4 mt-2 sm:mt-3 px-3 sm:px-4 py-2 flex flex-wrap xl:flex-nowrap justify-between items-center flex-shrink-0 gap-2 transition-all duration-300 w-[calc(100%-1rem)] sm:w-[calc(100%-2rem)]">
           {isSidebarCollapsed && (
             <button
               type="button"
@@ -823,34 +823,29 @@ export const Dashboard: React.FC<DashboardProps> = ({ onLogout, userRole }) => {
           <div className="flex items-center gap-2 sm:gap-3 flex-1 min-w-0">
             <button
               onClick={() => setIsMobileMenuOpen(prev => !prev)}
-              className="md:hidden p-1.5 text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-md transition-colors flex-shrink-0"
+              className="lg:hidden min-h-[44px] min-w-[44px] flex items-center justify-center p-2 text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-xl transition-colors flex-shrink-0"
               aria-label="Toggle navigation menu"
             >
               {isMobileMenuOpen ? <X size={20} /> : <Menu size={20} />}
             </button>
 
-            {/* Mobile Brand Icon/Title */}
-            <div className="flex md:hidden items-center gap-1.5 min-w-0">
-              <img src="/logo.png" alt="Logo" className="w-5 h-5 object-contain flex-shrink-0" />
-              <span className="font-extrabold text-xs text-slate-900 truncate">Medcy</span>
+            {/* Mobile/Tablet Brand Icon/Title */}
+            <div className="flex lg:hidden items-center gap-1.5 shrink-0">
+              <img src="/logo.png" alt="Logo" className="w-6 h-6 object-contain flex-shrink-0" />
+              <span className="hidden sm:inline font-extrabold text-sm text-slate-900">Medcy</span>
             </div>
 
             {/* Search Bar - Top Center/Left (sm+) */}
-            <div className="flex-1 max-w-xl hidden sm:flex items-center relative" ref={searchRef}>
-              <div className="flex items-center bg-brand-bg px-3 sm:px-4 py-1.5 sm:py-2 rounded-full border border-brand-border w-full focus-within:ring-2 focus-within:ring-brand-primary/30 transition-all">
+            <div className="flex-1 min-w-[140px] max-w-xs hidden sm:flex items-center relative" ref={searchRef}>
+              <div className="flex items-center bg-brand-bg px-3 py-1.5 sm:py-2 rounded-full border border-brand-border w-full min-w-0 overflow-hidden focus-within:ring-2 focus-within:ring-brand-primary/30 transition-all">
                 <Search size={15} className="text-brand-textSecondary mr-2 flex-shrink-0" />
                 <input
                   value={globalSearch}
                   onChange={(e) => setGlobalSearch(e.target.value)}
                   onFocus={() => { if (globalSearch) setShowSearchResults(true); }}
-                  placeholder="Search Patient Name, Phone, or ID..."
-                  className="bg-transparent outline-none text-xs sm:text-sm w-full text-brand-textPrimary placeholder:text-brand-textSecondary"
+                  placeholder="Search Patient..."
+                  className="bg-transparent outline-none text-xs sm:text-sm w-full min-w-0 text-brand-textPrimary placeholder:text-brand-textSecondary"
                 />
-                <div className="hidden lg:flex items-center gap-1 opacity-60">
-                  <span className="text-[10px] bg-brand-surface border border-brand-border px-1.5 py-0.5 rounded text-brand-textSecondary">Ctrl</span>
-                  <span className="text-[10px] text-brand-textSecondary">+</span>
-                  <span className="text-[10px] bg-brand-surface border border-brand-border px-1.5 py-0.5 rounded text-brand-textSecondary">K</span>
-                </div>
               </div>
 
               {/* Predictive Search Dropdown */}
@@ -957,7 +952,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ onLogout, userRole }) => {
                         console.error('Failed to switch branch', err);
                       }
                     }}
-                    className="bg-brand-bg border border-brand-border text-brand-textPrimary text-xs font-semibold rounded-lg px-2.5 py-1.5 outline-none focus:ring-2 focus:ring-brand-primary/30 max-w-[180px]"
+                    className="bg-brand-bg border border-brand-border text-brand-textPrimary text-xs font-semibold rounded-lg px-2.5 py-1.5 outline-none focus:ring-2 focus:ring-brand-primary/30 max-w-[140px] 2xl:max-w-[180px] truncate"
                   >
                     {branches.map((b) => (
                       <option key={b.clinic_id} value={b.clinic_id}>
@@ -988,16 +983,11 @@ export const Dashboard: React.FC<DashboardProps> = ({ onLogout, userRole }) => {
             </div>
 
 
-            {/* Time / Date */}
-            <div className="hidden xl:flex items-center gap-1.5 bg-brand-surface border border-brand-border rounded-md px-2.5 py-1 shadow-2xs">
-              <Clock size={12} className="text-brand-primary" />
-              <span className="text-[11px] font-semibold text-brand-textSecondary">IST</span>
-              <DigitalClock />
-            </div>
+            {/* Time / Date (hidden to keep top bar spacious) */}
 
             {/* User Profile */}
             <div className="flex items-center space-x-2 cursor-pointer relative" onClick={() => setIsProfileDropdownOpen(!isProfileDropdownOpen)}>
-              <div className="text-right hidden sm:block mr-1">
+              <div className="text-right hidden xl:block mr-1 whitespace-nowrap">
                 <p className="text-xs font-bold text-brand-textPrimary leading-tight">
                   {currentUser?.name || 'Dr. Rajia'}
                 </p>
@@ -1349,6 +1339,51 @@ export const Dashboard: React.FC<DashboardProps> = ({ onLogout, userRole }) => {
           onPatientUpdate={() => setRefreshTrigger(prev => prev + 1)}
         />
       )}
+
+      {/* Fixed Bottom Navigation Bar (Mobile & Tablet) */}
+      <nav
+        aria-label="Mobile navigation"
+        className="lg:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur-lg border-t border-[rgba(13,14,16,0.06)] px-2 py-1.5 flex items-center justify-around shadow-[0_-4px_20px_rgba(13,14,16,0.05)]"
+      >
+        {[
+          { label: 'Home', path: '/dashboard', icon: LayoutDashboard },
+          { label: 'Patients', path: '/dashboard/patients', icon: UserCheck },
+          { label: 'Appts', path: '/dashboard/appointments', icon: CalendarDays },
+          { label: 'Billing', path: '/dashboard/billing', icon: FileText },
+        ].map(({ label, path, icon: Icon }) => {
+          const active = location.pathname === path;
+          return (
+            <button
+              key={path}
+              type="button"
+              onClick={() => {
+                setIsMobileMenuOpen(false);
+                navigate(path);
+              }}
+              className={`min-h-[44px] flex-1 flex flex-col items-center justify-center gap-0.5 rounded-2xl px-2 py-1 transition-all ${
+                active
+                  ? 'bg-[#0D0E10] text-white font-semibold'
+                  : 'text-[#8B929A] hover:text-[#0D0E10]'
+              }`}
+            >
+              <Icon size={18} className={active ? 'text-[#5EF29A]' : ''} />
+              <span className="text-[11px] leading-none">{label}</span>
+            </button>
+          );
+        })}
+        <button
+          type="button"
+          onClick={() => setIsMobileMenuOpen((prev) => !prev)}
+          className={`min-h-[44px] flex-1 flex flex-col items-center justify-center gap-0.5 rounded-2xl px-2 py-1 transition-all ${
+            isMobileMenuOpen
+              ? 'bg-[#0D0E10] text-white font-semibold'
+              : 'text-[#8B929A] hover:text-[#0D0E10]'
+          }`}
+        >
+          {isMobileMenuOpen ? <X size={18} className="text-[#5EF29A]" /> : <Menu size={18} />}
+          <span className="text-[11px] leading-none">More</span>
+        </button>
+      </nav>
 
     </div>
   );

@@ -80,7 +80,12 @@ export const BillingLedgerView: React.FC = () => {
     const [billingProgress, setBillingProgress] = useState<{ done: number; total: number } | null>(null);
 
     useEffect(() => {
-        const t = setTimeout(() => setDebouncedSearch(patientSearch.trim()), 250);
+        const cleaned = patientSearch
+            .trim()
+            .replace(/\s*\[[^\]]*\]\s*$/, '')
+            .replace(/\s*\([^)]*\)\s*$/, '')
+            .trim();
+        const t = setTimeout(() => setDebouncedSearch(cleaned), 250);
         return () => clearTimeout(t);
     }, [patientSearch]);
 
@@ -769,46 +774,49 @@ export const BillingLedgerView: React.FC = () => {
     }, [visibleRows]);
 
     return (
-        <div className="flex flex-col h-full bg-[#F4F5F7] text-[#0D0E10] p-5 gap-4">
+        <div className="flex flex-col min-h-full md:h-full w-full max-w-full overflow-x-hidden bg-[#F4F5F7] text-[#0D0E10] p-3 sm:p-5 gap-3 sm:gap-4">
             {/* Top KPI Strip (Mint Bento SaaS) */}
-            <div className="flex flex-wrap items-center justify-between gap-4 pb-1">
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 flex-1 max-w-2xl">
-                    <div className="relative rounded-3xl bg-gradient-to-br from-[#6BF5A3]/85 via-[#8EF8B9]/75 to-[#D4FDE5]/65 backdrop-blur-xl border border-white/60 shadow-[0_12px_32px_rgba(94,242,154,0.18)] p-5 flex flex-col justify-between gap-2">
+            <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3 sm:gap-4 pb-1 w-full">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3 sm:gap-4 flex-1 w-full">
+                    <div className="relative rounded-3xl bg-gradient-to-br from-[#6BF5A3]/85 via-[#8EF8B9]/75 to-[#D4FDE5]/65 backdrop-blur-xl border border-white/60 shadow-[0_12px_32px_rgba(94,242,154,0.18)] p-4 sm:p-5 flex flex-col justify-between gap-2 min-w-0">
                         <div className="flex items-center gap-2.5">
-                            <div className="w-8 h-8 rounded-full bg-white/60 flex items-center justify-center text-[#0D0E10] font-semibold text-xs">
+                            <div className="w-8 h-8 rounded-full bg-white/60 flex items-center justify-center text-[#0D0E10] font-semibold text-xs shrink-0">
                                 ₹
                             </div>
-                            <p className="text-xs font-semibold text-[#0D0E10]">
+                            <p className="text-xs sm:text-sm font-semibold text-[#0D0E10] truncate">
                                 {selectedMonth === 'all'
                                     ? 'Revenue — All Months'
                                     : `Revenue — ${new Date(`${selectedMonth}-01T00:00:00`).toLocaleDateString('en-US', { month: 'short', year: 'numeric' })}`}
                             </p>
                         </div>
-                        <div className="flex items-baseline gap-2">
-                            <span className="font-display text-2xl font-bold text-[#0D0E10]">₹{totals.grand.toLocaleString()}</span>
-                            <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-[#0D0E10] text-white">+{visibleRows.length} bills</span>
+                        <div className="flex flex-wrap items-baseline gap-2">
+                            <span className="font-display text-2xl sm:text-3xl font-bold text-[#0D0E10]">₹{totals.grand.toLocaleString()}</span>
+                            <span className="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-[#0D0E10] text-white">+{visibleRows.length} bills</span>
                         </div>
                     </div>
-                    <div className="bg-white rounded-3xl border border-[rgba(13,14,16,0.04)] p-5 flex flex-col justify-between gap-2">
+                    <div className="bg-white rounded-3xl border border-[rgba(13,14,16,0.04)] p-4 sm:p-5 flex flex-col justify-between gap-2 min-w-0">
                         <div className="flex items-center gap-2.5">
-                            <div className="w-8 h-8 rounded-full bg-[#F4F5F7] flex items-center justify-center text-[#0D0E10] font-semibold text-xs">
+                            <div className="w-8 h-8 rounded-full bg-[#F4F5F7] flex items-center justify-center text-[#0D0E10] font-semibold text-xs shrink-0">
                                 %
                             </div>
-                            <p className="text-xs font-medium text-[#8B929A]">Payments received</p>
+                            <p className="text-xs sm:text-sm font-medium text-[#8B929A]">Payments received</p>
                         </div>
-                        <div className="flex items-baseline gap-2">
-                            <span className="font-display text-2xl font-bold text-[#0D0E10]">₹{totals.paid.toLocaleString()}</span>
+                        <div className="flex flex-wrap items-baseline gap-2">
+                            <span className="font-display text-2xl sm:text-3xl font-bold text-[#0D0E10]">₹{totals.paid.toLocaleString()}</span>
                             <span className="text-xs font-medium text-[#8B929A]">Due: ₹{totals.due.toLocaleString()}</span>
                         </div>
                         <div className="flex items-center gap-[3px] w-full overflow-hidden pt-1">
-                            {Array.from({ length: 36 }).map((_, idx) => (
-                                <span key={idx} className={`w-[2px] rounded-full ${idx === 32 ? 'h-5 bg-[#5EF29A]' : idx < 33 ? 'h-3.5 bg-[#5EF29A]' : 'h-3.5 bg-[#E5E7EB]'}`} />
-                            ))}
+                            {(() => {
+                                const filled = totals.grand > 0 ? Math.round((totals.paid / totals.grand) * 36) : 0;
+                                return Array.from({ length: 36 }).map((_, idx) => (
+                                    <span key={idx} className={`flex-1 max-w-[3px] min-w-[2px] rounded-full ${idx === filled - 1 && filled > 0 ? 'h-5 bg-[#5EF29A]' : idx < filled ? 'h-3.5 bg-[#5EF29A]' : 'h-3.5 bg-[#E5E7EB]'}`} />
+                                ));
+                            })()}
                         </div>
                     </div>
                 </div>
 
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2 w-full lg:w-auto">
                     <input
                         ref={importInputRef}
                         type="file"
@@ -883,8 +891,8 @@ export const BillingLedgerView: React.FC = () => {
             </div>
 
             {/* Search & Filter Row */}
-            <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="relative">
+            <div className="flex flex-col md:flex-row md:flex-wrap md:items-center md:justify-between gap-3 w-full">
+                <div className="relative w-full md:w-auto">
                     <input
                         type="text"
                         value={patientSearch}
@@ -897,10 +905,10 @@ export const BillingLedgerView: React.FC = () => {
                             if (!e.target.value) setSelectedPatientId('all');
                         }}
                         placeholder="Search patient name or invoice ID..."
-                        className="text-sm border border-slate-200 rounded-full px-4 py-2 bg-slate-50/70 w-72 focus:outline-none focus:bg-white focus:ring-1 focus:ring-blue-500"
+                        className="text-sm border border-slate-200 rounded-full px-4 py-2 bg-slate-50/70 w-full md:w-72 focus:outline-none focus:bg-white focus:ring-1 focus:ring-blue-500"
                     />
                     {showPatientDropdown && (
-                        <div className="absolute left-0 top-full mt-1 w-64 max-h-60 overflow-auto bg-white border border-slate-200 rounded-xl shadow-lg z-30 text-xs">
+                        <div className="absolute left-0 top-full mt-1 w-full md:w-72 max-h-60 overflow-auto bg-white border border-slate-200 rounded-xl shadow-lg z-30 text-sm">
                             <button
                                 type="button"
                                 onMouseDown={() => {
@@ -931,7 +939,7 @@ export const BillingLedgerView: React.FC = () => {
                     )}
                 </div>
 
-                <div className="flex flex-wrap items-center gap-2">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:flex lg:flex-wrap items-center gap-2 w-full md:w-auto">
                     <select
                         value={categoryFilter}
                         onChange={(e) => setCategoryFilter(e.target.value)}
@@ -994,93 +1002,148 @@ export const BillingLedgerView: React.FC = () => {
                 </div>
             </div>
 
-            {/* Clean Billing Log Table (Base Design) */}
-            <div className="flex-1 overflow-auto border-t border-slate-100">
-                <table className="w-full border-collapse text-sm">
-                    <thead className="bg-slate-50/70 sticky top-0 z-10 border-b border-slate-200 text-slate-400 uppercase text-xs">
-                        <tr>
-                            <th className="p-3 text-left font-medium">Bill ID</th>
-                            <th className="p-3 text-left font-medium">Date</th>
-                            <th className="p-3 text-left font-medium">Patient Name</th>
-                            <th className="p-3 text-left font-medium">Service / Treatment</th>
-                            <th className="p-3 text-left font-medium">Category</th>
-                            <th className="p-3 text-left font-medium">Status</th>
-                            <th className="p-3 text-left font-medium">Payment Mode</th>
-                            <th className="p-3 text-right font-medium">Total Amount</th>
-                        </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100">
-                        {(() => {
-                            const displayList = visibleRows
-                                .filter((r) => r.patient_name || r.service_name)
-                                .map((r, i) => ({
-                                    key: r.id || r.tempId || `row-${i}`,
-                                    representative: r,
-                                    count: 1,
-                                    totalAmount: computeTotal(r),
-                                    status: r.status,
-                                }));
+            {/* Clean Billing Log: Stacked Cards on Mobile (zero horizontal scroll), Table on Tablet/Desktop */}
+            {(() => {
+                const displayList = visibleRows
+                    .filter((r) => r.patient_name || r.service_name)
+                    .map((r, i) => ({
+                        key: r.id || r.tempId || `row-${i}`,
+                        representative: r,
+                        count: 1,
+                        totalAmount: computeTotal(r),
+                        status: r.status,
+                    }));
+                const pageItems = displayList.slice((currentPage - 1) * pageSize, currentPage * pageSize);
 
-                            if (displayList.length === 0) {
+                if (displayList.length === 0) {
+                    return (
+                        <div className="bg-white rounded-2xl border border-[rgba(13,14,16,0.04)] p-8 text-center text-sm text-slate-400">
+                            No billing logs found. Click &quot;+ Add New Log Sheet&quot; to create one.
+                        </div>
+                    );
+                }
+
+                return (
+                    <>
+                        {/* Mobile Stacked Cards (Zero sideways scroll) */}
+                        <div className="md:hidden flex flex-col gap-2.5 w-full">
+                            {pageItems.map((group) => {
+                                const row = group.representative;
                                 return (
-                                    <tr>
-                                        <td colSpan={8} className="p-8 text-center text-slate-400">
-                                            No billing logs found. Click &quot;+ Add New Log Sheet&quot; to create one.
-                                        </td>
-                                    </tr>
-                                );
-                            }
-
-                            return displayList
-                                .slice((currentPage - 1) * pageSize, currentPage * pageSize)
-                                .map((group) => {
-                                    const row = group.representative;
-                                    return (
-                                        <tr
-                                            key={group.key}
-                                            onClick={() => {
-                                                setIsNewSheetOnly(false);
-                                                setFocusedPatientName(row.patient_name || null);
-                                                setIsLedgerModalOpen(true);
-                                            }}
-                                            className="hover:bg-slate-50/80 cursor-pointer"
-                                        >
-                                            <td className="p-3 font-mono text-slate-600">
-                                                #{row.invoice_number || 'DRAFT'}
-                                                {group.status === 'unpaid' && (
-                                                    <span className="ml-2 px-1.5 py-0.5 rounded bg-sky-50 text-sky-600 text-[10px] font-sans font-semibold">
-                                                        NEW
-                                                    </span>
-                                                )}
-                                            </td>
-                                            <td className="p-3 text-slate-500 whitespace-nowrap">
+                                    <button
+                                        key={group.key}
+                                        type="button"
+                                        onClick={() => {
+                                            setIsNewSheetOnly(false);
+                                            setFocusedPatientName(row.patient_name || null);
+                                            setIsLedgerModalOpen(true);
+                                        }}
+                                        className="w-full text-left bg-white rounded-2xl border border-[rgba(13,14,16,0.06)] p-3.5 flex flex-col gap-2 active:bg-slate-50"
+                                    >
+                                        <div className="flex items-start justify-between gap-2">
+                                            <div className="flex items-center gap-2.5 min-w-0">
+                                                <div className="w-8 h-8 rounded-full bg-[#F4F5F7] flex items-center justify-center text-xs font-bold text-[#0D0E10] shrink-0">
+                                                    {(row.patient_name || 'P').charAt(0).toUpperCase()}
+                                                </div>
+                                                <div className="min-w-0">
+                                                    <p className="text-sm font-semibold text-blue-600 truncate">{row.patient_name}</p>
+                                                    <p className="text-xs font-mono text-[#8B929A] truncate">#{row.invoice_number || 'DRAFT'}</p>
+                                                </div>
+                                            </div>
+                                            <span className="font-display text-sm font-bold text-[#0D0E10] shrink-0">
+                                                ₹{group.totalAmount.toFixed(2)}
+                                            </span>
+                                        </div>
+                                        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs text-slate-600 pt-1.5 border-t border-slate-100">
+                                            <span className="truncate">{row.service_name}</span>
+                                            <span className="text-[#8B929A] whitespace-nowrap">
                                                 {row.bill_date ? new Date(row.bill_date).toLocaleDateString('en-IN') : '--'}
-                                            </td>
-                                            <td className="p-3">
-                                                <div className="flex items-center gap-2.5">
-                                                    <div className="w-7 h-7 rounded-full bg-slate-100 flex items-center justify-center text-[11px] font-bold text-slate-600 shrink-0">
-                                                        {(row.patient_name || 'P').charAt(0).toUpperCase()}
-                                                    </div>
-                                                    <span className="font-medium text-blue-600">{row.patient_name}</span>
-                                                    {group.count > 1 && (
-                                                        <span className="px-2 py-0.5 rounded-full bg-[#F4F5F7] text-[#8B929A] text-xs font-medium">
-                                                            {group.count} bills
+                                            </span>
+                                        </div>
+                                        <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                                            <span className="px-2 py-0.5 rounded-full bg-[#F4F5F7] text-[#0D0E10] font-medium">
+                                                {row.category || 'General'}
+                                            </span>
+                                            <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 font-medium capitalize">
+                                                {group.status}
+                                            </span>
+                                            {row.payment_mode && (
+                                                <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 font-medium uppercase">
+                                                    {row.payment_mode}
+                                                </span>
+                                            )}
+                                        </div>
+                                    </button>
+                                );
+                            })}
+                        </div>
+
+                        {/* Tablet & Desktop Table */}
+                        <div className="hidden md:block flex-1 min-h-[300px] overflow-x-auto overflow-y-auto bg-white rounded-2xl border border-[rgba(13,14,16,0.04)]">
+                            <table className="w-full border-collapse text-sm">
+                                <thead className="bg-slate-50 sticky top-0 z-20 border-b border-slate-200 text-slate-400 uppercase text-xs whitespace-nowrap">
+                                    <tr>
+                                        <th className="p-3 text-left font-medium">Bill ID</th>
+                                        <th className="p-3 text-left font-medium">Date</th>
+                                        <th className="p-3 text-left font-medium">Patient Name</th>
+                                        <th className="p-3 text-left font-medium">Service / Treatment</th>
+                                        <th className="p-3 text-left font-medium">Category</th>
+                                        <th className="p-3 text-left font-medium">Status</th>
+                                        <th className="p-3 text-left font-medium">Payment Mode</th>
+                                        <th className="p-3 text-right font-medium">Total Amount</th>
+                                    </tr>
+                                </thead>
+                                <tbody className="divide-y divide-slate-100">
+                                    {pageItems.map((group) => {
+                                        const row = group.representative;
+                                        return (
+                                            <tr
+                                                key={group.key}
+                                                onClick={() => {
+                                                    setIsNewSheetOnly(false);
+                                                    setFocusedPatientName(row.patient_name || null);
+                                                    setIsLedgerModalOpen(true);
+                                                }}
+                                                className="hover:bg-slate-50/80 cursor-pointer"
+                                            >
+                                                <td className="p-3 font-mono text-slate-600 whitespace-nowrap">
+                                                    #{row.invoice_number || 'DRAFT'}
+                                                    {group.status === 'unpaid' && (
+                                                        <span className="ml-2 px-1.5 py-0.5 rounded bg-sky-50 text-sky-600 text-[10px] font-sans font-semibold">
+                                                            NEW
                                                         </span>
                                                     )}
-                                                </div>
-                                            </td>
-                                            <td className="p-3 text-slate-700">{row.service_name}</td>
-                                            <td className="p-3 text-slate-600">{row.category || 'General'}</td>
-                                            <td className="p-3 capitalize text-slate-600">{group.status}</td>
-                                            <td className="p-3 uppercase text-slate-500">{row.payment_mode || '--'}</td>
-                                            <td className="p-3 text-right font-semibold text-slate-900">₹{group.totalAmount.toFixed(2)}</td>
-                                        </tr>
-                                    );
-                                });
-                        })()}
-                    </tbody>
-                </table>
-            </div>
+                                                </td>
+                                                <td className="p-3 text-slate-500 whitespace-nowrap">
+                                                    {row.bill_date ? new Date(row.bill_date).toLocaleDateString('en-IN') : '--'}
+                                                </td>
+                                                <td className="p-3">
+                                                    <div className="flex items-center gap-2.5">
+                                                        <div className="w-7 h-7 rounded-full bg-slate-100 flex items-center justify-center text-[11px] font-bold text-slate-600 shrink-0">
+                                                            {(row.patient_name || 'P').charAt(0).toUpperCase()}
+                                                        </div>
+                                                        <span className="font-medium text-blue-600">{row.patient_name}</span>
+                                                        {group.count > 1 && (
+                                                            <span className="px-2 py-0.5 rounded-full bg-[#F4F5F7] text-[#8B929A] text-xs font-medium">
+                                                                {group.count} bills
+                                                            </span>
+                                                        )}
+                                                    </div>
+                                                </td>
+                                                <td className="p-3 text-slate-700">{row.service_name}</td>
+                                                <td className="p-3 text-slate-600">{row.category || 'General'}</td>
+                                                <td className="p-3 capitalize text-slate-600">{group.status}</td>
+                                                <td className="p-3 uppercase text-slate-500">{row.payment_mode || '--'}</td>
+                                                <td className="p-3 text-right font-semibold text-slate-900">₹{group.totalAmount.toFixed(2)}</td>
+                                            </tr>
+                                        );
+                                    })}
+                                </tbody>
+                            </table>
+                        </div>
+                    </>
+                );
+            })()}
 
             {/* Pagination Footer */}
             {(() => {
@@ -1089,7 +1152,7 @@ export const BillingLedgerView: React.FC = () => {
                 const startIdx = totalFiltered === 0 ? 0 : (currentPage - 1) * pageSize + 1;
                 const endIdx = Math.min(totalFiltered, currentPage * pageSize);
                 return (
-                    <div className="flex items-center justify-between text-xs text-slate-500 pt-2 border-t border-slate-100">
+                    <div className="flex flex-wrap items-center justify-center sm:justify-between gap-2 text-xs text-slate-500 pt-2 pb-16 sm:pb-0 border-t border-slate-100">
                         <span>Showing {startIdx} to {endIdx} of {totalFiltered} results</span>
                         <div className="flex items-center gap-2">
                             <button
@@ -1116,52 +1179,135 @@ export const BillingLedgerView: React.FC = () => {
 
             {/* Pop-Out New Billing Modal */}
             {isLedgerModalOpen && (
-                <div className="fixed inset-0 z-50 bg-black/30 backdrop-blur-xs flex items-center justify-center p-4">
-                    <div className="bg-white rounded-3xl border border-[rgba(13,14,16,0.06)] shadow-2xl w-[95vw] max-w-7xl h-[85vh] flex flex-col p-6 gap-4 overflow-hidden">
+                <div className="fixed inset-0 z-50 bg-black/30 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4">
+                    <div className="bg-white rounded-2xl sm:rounded-3xl border border-[rgba(13,14,16,0.06)] shadow-2xl w-full sm:w-[95vw] max-w-7xl h-[92vh] sm:h-[85vh] flex flex-col p-3 sm:p-6 gap-3 sm:gap-4 overflow-hidden">
                         {/* Modal Header */}
-                        <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[rgba(13,14,16,0.06)]">
+                        <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[rgba(13,14,16,0.06)] shrink-0">
                             <h2 className="font-display text-base font-bold text-[#0D0E10]">New Billing</h2>
-                            <div className="flex items-center gap-2">
-                                <div className="flex items-center gap-2">
-                                    <button
-                                        onClick={addRow}
-                                        className="inline-flex items-center gap-1 text-xs font-medium px-3.5 py-2 rounded-full border border-[rgba(13,14,16,0.08)] bg-white hover:bg-[#F4F5F7] text-[#0D0E10]"
-                                    >
-                                        <Plus className="w-3.5 h-3.5" /> Row
-                                    </button>
-                                    <button
-                                        onClick={() => {
-                                            if (undoStack.length > 0) {
-                                                setRows(undoStack[undoStack.length - 1]);
-                                                setUndoStack((s) => s.slice(0, -1));
-                                            }
-                                        }}
-                                        disabled={undoStack.length === 0}
-                                        className="inline-flex items-center gap-1 text-xs font-medium px-3.5 py-2 rounded-full border border-[rgba(13,14,16,0.08)] bg-white hover:bg-[#F4F5F7] text-[#0D0E10] disabled:opacity-40"
-                                    >
-                                        <RotateCcw className="w-3.5 h-3.5" /> Undo
-                                    </button>
-                                    <button
-                                        onClick={handleSaveAll}
-                                        disabled={isSaving}
-                                        className="inline-flex items-center gap-1.5 text-xs font-semibold px-4 py-2 rounded-full bg-[#0D0E10] text-white hover:bg-neutral-800 disabled:opacity-50"
-                                    >
-                                        <Save className="w-3.5 h-3.5" /> {isSaving ? 'Saving...' : 'Save Ledger'}
-                                    </button>
-                                    <button
-                                        type="button"
-                                        onClick={() => setIsLedgerModalOpen(false)}
-                                        className="w-8 h-8 rounded-full flex items-center justify-center bg-red-500 text-white hover:bg-red-600 transition-colors"
-                                        title="Close"
-                                    >
-                                        <X className="w-4 h-4" />
-                                    </button>
-                                </div>
+                            <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+                                <button
+                                    onClick={addRow}
+                                    className="inline-flex items-center gap-1 text-xs font-medium px-3 py-1.5 rounded-full border border-[rgba(13,14,16,0.08)] bg-white hover:bg-[#F4F5F7] text-[#0D0E10]"
+                                >
+                                    <Plus className="w-3.5 h-3.5" /> Row
+                                </button>
+                                <button
+                                    onClick={() => {
+                                        if (undoStack.length > 0) {
+                                            setRows(undoStack[undoStack.length - 1]);
+                                            setUndoStack((s) => s.slice(0, -1));
+                                        }
+                                    }}
+                                    disabled={undoStack.length === 0}
+                                    className="inline-flex items-center gap-1 text-xs font-medium px-3 py-1.5 rounded-full border border-[rgba(13,14,16,0.08)] bg-white hover:bg-[#F4F5F7] text-[#0D0E10] disabled:opacity-40"
+                                >
+                                    <RotateCcw className="w-3.5 h-3.5" /> Undo
+                                </button>
+                                <button
+                                    onClick={handleSaveAll}
+                                    disabled={isSaving}
+                                    className="inline-flex items-center gap-1.5 text-xs font-semibold px-3.5 py-1.5 rounded-full bg-[#0D0E10] text-white hover:bg-neutral-800 disabled:opacity-50"
+                                >
+                                    <Save className="w-3.5 h-3.5" /> {isSaving ? 'Saving...' : 'Save'}
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => setIsLedgerModalOpen(false)}
+                                    className="w-8 h-8 rounded-full flex items-center justify-center bg-red-500 text-white hover:bg-red-600 transition-colors shrink-0"
+                                    title="Close"
+                                >
+                                    <X className="w-4 h-4" />
+                                </button>
                             </div>
                         </div>
 
-                        {/* Excel-Style Editable Grid */}
-                        <div className="flex-1 overflow-auto bg-white border border-slate-200 rounded-lg shadow-sm">
+                        {/* Mobile Modal Cards (Zero sideways scroll) */}
+                        <div className="md:hidden flex-1 overflow-y-auto space-y-2.5 pr-0.5">
+                            {modalRows.map((row) => {
+                                const idx = rows.indexOf(row);
+                                const rowKey = row.id || row.tempId || String(idx);
+                                const isReadOnly = Boolean(row.id);
+                                return (
+                                    <div key={rowKey} className="bg-[#F4F5F7]/60 rounded-2xl border border-[rgba(13,14,16,0.06)] p-3 space-y-2">
+                                        <div className="flex items-start justify-between gap-2">
+                                            <div className="min-w-0">
+                                                <p className="text-xs font-semibold text-[#0D0E10] truncate">{row.patient_name || 'New Patient'}</p>
+                                                <p className="text-[11px] text-[#8B929A]">
+                                                    {row.bill_date ? new Date(row.bill_date).toLocaleDateString('en-IN') : new Date().toLocaleDateString('en-IN')}
+                                                </p>
+                                            </div>
+                                            <div className="flex items-center gap-2 shrink-0">
+                                                <span className="font-display text-sm font-bold text-[#0D0E10]">
+                                                    ₹{computeTotal(row).toFixed(2)}
+                                                </span>
+                                                {!isReadOnly && (
+                                                    <button onClick={() => deleteRow(idx)} className="text-red-500 p-1">
+                                                        <Trash2 className="w-4 h-4" />
+                                                    </button>
+                                                )}
+                                            </div>
+                                        </div>
+                                        <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                                            <span className="px-2 py-0.5 rounded-full bg-white text-[#0D0E10] font-medium">
+                                                {row.service_name || 'OP Billing'}
+                                            </span>
+                                            <span className="px-2 py-0.5 rounded-full bg-white text-slate-600 font-medium">
+                                                {row.category || 'OP'}
+                                            </span>
+                                            <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 font-medium capitalize">
+                                                {row.status}
+                                            </span>
+                                            {row.payment_mode && (
+                                                <span className="px-2 py-0.5 rounded-full bg-white text-slate-600 font-medium uppercase">
+                                                    {row.payment_mode}
+                                                </span>
+                                            )}
+                                        </div>
+                                        {!isReadOnly && (
+                                            <div className="grid grid-cols-2 gap-2 pt-1">
+                                                <input
+                                                    list="billing-op-patients"
+                                                    value={row.patient_name}
+                                                    onChange={(e) => updateCell(idx, 'patient_name', e.target.value)}
+                                                    placeholder="Patient name..."
+                                                    className="col-span-2 bg-white rounded-xl px-3 py-2 text-xs border border-slate-200"
+                                                />
+                                                <input
+                                                    list="billing-service-catalog"
+                                                    value={row.service_name}
+                                                    onChange={(e) => updateCell(idx, 'service_name', e.target.value)}
+                                                    placeholder="Select or type service..."
+                                                    className="col-span-2 w-full bg-white rounded-xl px-3 py-2 text-xs border border-slate-200 focus:outline-none focus:ring-1 focus:ring-[#0D0E10]/20"
+                                                />
+                                                <input
+                                                    type="number"
+                                                    min={0}
+                                                    value={row.unit_price}
+                                                    onChange={(e) => updateCell(idx, 'unit_price', Number(e.target.value))}
+                                                    placeholder="Price"
+                                                    className="bg-white rounded-xl px-3 py-2 text-xs border border-slate-200"
+                                                />
+                                                <select
+                                                    value={row.payment_mode || ''}
+                                                    onChange={(e) => updateCell(idx, 'payment_mode', e.target.value)}
+                                                    className="bg-white rounded-xl px-3 py-2 text-xs border border-slate-200"
+                                                >
+                                                    <option value="">Mode...</option>
+                                                    <option value="cash">Cash</option>
+                                                    <option value="upi">UPI</option>
+                                                    <option value="card">Card</option>
+                                                    <option value="insurance">Insurance</option>
+                                                    <option value="bank_transfer">Bank</option>
+                                                </select>
+                                            </div>
+                                        )}
+                                    </div>
+                                );
+                            })}
+                        </div>
+
+                        {/* Excel-Style Editable Grid (Tablet/Desktop) */}
+                        <div className="hidden md:block flex-1 overflow-auto bg-white border border-slate-200 rounded-lg shadow-sm">
                             <datalist id="billing-op-patients">
                                 {opPatients.map((p) => {
                                     const label = `${p.name}${p.uhid ? ` (${p.uhid})` : ''}${p.branch_code ? ` [${p.branch_code}]` : ''}`;
@@ -1174,7 +1320,7 @@ export const BillingLedgerView: React.FC = () => {
                                 ))}
                             </datalist>
                             <table className="w-full border-collapse text-xs" onPaste={handlePasteFromExcel}>
-                                <thead className="bg-slate-100 sticky top-0 z-10 border-b border-slate-200 text-slate-600">
+                                <thead className="bg-slate-100 sticky top-0 z-20 border-b border-slate-200 text-slate-600">
                                     <tr>
                                         <th className="w-8 p-2 border-r border-slate-200 text-center">#</th>
                                         <th className="p-2 border-r border-slate-200 text-left w-28">Date</th>
@@ -1341,12 +1487,12 @@ export const BillingLedgerView: React.FC = () => {
                             </table>
                         </div>
 
-                        <div className="flex items-center justify-between text-xs bg-white border border-slate-200 rounded-lg px-4 py-2">
-                            <span className="text-slate-500">{modalRows.length} row(s) | Tip: Paste tab-separated rows directly from Excel</span>
-                            <div className="flex items-center gap-6 font-medium">
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-xs bg-white border border-slate-200 rounded-lg px-3 sm:px-4 py-2 shrink-0">
+                            <span className="text-slate-500">{modalRows.length} row(s) <span className="hidden sm:inline">| Tip: Paste tab-separated rows directly from Excel</span></span>
+                            <div className="flex flex-wrap items-center gap-3 sm:gap-6 font-medium">
                                 <span>Total: <strong className="text-slate-900">{modalTotals.grand.toFixed(2)}</strong></span>
                                 <span>Paid: <strong className="text-emerald-700">{modalTotals.paid.toFixed(2)}</strong></span>
-                                <span>Balance Due: <strong className="text-amber-700">{modalTotals.due.toFixed(2)}</strong></span>
+                                <span>Due: <strong className="text-amber-700">{modalTotals.due.toFixed(2)}</strong></span>
                             </div>
                         </div>
                     </div>

@@ -141,7 +141,7 @@ export const PatientsView: React.FC<PatientsViewProps> = ({ onNavigateToLeads, u
                 gender: item.gender || 'Female',
                 status: item.status || 'Active',
                 // Critical: Ensure registrationDate exists for filtering
-                registrationDate: item.registrationDate || item.registration_date || item.date || new Date().toISOString().split('T')[0],
+                registrationDate: item.extra_details?.reg_date || item.registrationDate || item.registration_date || item.date || '--',
                 uhid: item.uhid || item.UHID || '-',
                 bloodGroup: item.bloodGroup || item.blood_group || '-',
                 maritalStatus: item.maritalStatus || item.marital_status || '-',
@@ -497,10 +497,10 @@ export const PatientsView: React.FC<PatientsViewProps> = ({ onNavigateToLeads, u
         : patients.filter(p => p.registrationDate && p.registrationDate.startsWith(currentMonth)).length;
 
     return (
-        <div className="flex flex-col h-full gap-4 lg:gap-6 relative">
+        <div className="flex flex-col min-h-full md:h-full gap-3 sm:gap-4 lg:gap-6 relative w-full max-w-full overflow-x-hidden">
 
             {/* Summary Metrics (Mint Bento SaaS) */}
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
                 <div className="bg-white border border-[rgba(13,14,16,0.04)] rounded-3xl p-5 flex flex-col justify-between gap-2">
                     <div className="flex items-center justify-between">
                         <span className="text-xs font-medium text-[#8B929A]">Total patients</span>
@@ -534,9 +534,9 @@ export const PatientsView: React.FC<PatientsViewProps> = ({ onNavigateToLeads, u
                             <Activity size={14} />
                         </div>
                     </div>
-                    <div className="flex items-baseline gap-2">
+                    <div className="flex flex-wrap items-baseline gap-2">
                         <h3 className="font-display text-2xl font-bold text-[#0D0E10]">{activePatients.toLocaleString()}</h3>
-                        <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-white/60 text-[#0D0E10]">
+                        <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-white/60 text-[#0D0E10] whitespace-nowrap">
                             {totalPatients > 0 ? `${Math.round((activePatients / totalPatients) * 100)}% Active` : '0%'}
                         </span>
                     </div>
@@ -553,7 +553,7 @@ export const PatientsView: React.FC<PatientsViewProps> = ({ onNavigateToLeads, u
             </div>
 
             {/* Content Area - Main List */}
-            <div className="flex-1 flex flex-col bg-white rounded-2xl shadow-2xs border border-slate-200/80 overflow-hidden min-w-0">
+            <div className="flex-none md:flex-1 flex flex-col bg-white rounded-2xl shadow-2xs border border-slate-200/80 md:overflow-hidden min-w-0">
                 {/* Top Action Bar */}
                 <div className="p-3.5 border-b border-slate-100 bg-white flex flex-col xl:flex-row xl:items-center justify-between gap-3">
 
@@ -746,10 +746,51 @@ export const PatientsView: React.FC<PatientsViewProps> = ({ onNavigateToLeads, u
                     </div>
                 )}
 
-                {/* Table */}
-                <div className="flex-1 overflow-auto custom-scrollbar">
+                {/* Mobile Stacked Cards (Zero sideways scroll) */}
+                <div className="md:hidden divide-y divide-slate-100 bg-white">
+                    {filteredPatients.map((patient) => (
+                        <button
+                            key={patient.id}
+                            type="button"
+                            onClick={() => setSelectedPatient(patient)}
+                            className="w-full text-left p-3.5 flex flex-col gap-2 active:bg-slate-50"
+                        >
+                            <div className="flex items-start justify-between gap-2">
+                                <div className="flex items-center gap-2.5 min-w-0">
+                                    <div className="w-9 h-9 rounded-full bg-[#F4F5F7] text-[#0D0E10] flex items-center justify-center font-bold text-xs shrink-0">
+                                        {String(patient.name).charAt(0).toUpperCase()}
+                                    </div>
+                                    <div className="min-w-0">
+                                        <p className="font-bold text-slate-900 text-sm truncate">{patient.name}</p>
+                                        <p className="text-xs font-mono text-slate-500 truncate">{patient.uhid}</p>
+                                    </div>
+                                </div>
+                                <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border shrink-0 ${
+                                    patient.status === 'Active'
+                                        ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                        : 'bg-slate-100 text-slate-600 border-slate-200'
+                                }`}>
+                                    {patient.status}
+                                </span>
+                            </div>
+                            <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs text-slate-600">
+                                <span>{patient.mobile || '--'}</span>
+                                <span>{patient.gender || '--'}</span>
+                                <span className="text-slate-400">{patient.registrationDate}</span>
+                            </div>
+                        </button>
+                    ))}
+                    {filteredPatients.length === 0 && (
+                        <div className="px-6 py-10 text-center text-slate-400">
+                            <p className="font-semibold text-xs text-slate-600">No patients found matching current filters.</p>
+                        </div>
+                    )}
+                </div>
+
+                {/* Tablet & Desktop Table */}
+                <div className="hidden md:block flex-1 overflow-auto custom-scrollbar">
                     <table className="w-full text-left border-collapse">
-                        <thead className="bg-slate-50 sticky top-0 z-10 border-b border-brand-border">
+                        <thead className="bg-slate-50 sticky top-0 z-20 border-b border-brand-border">
                             <tr>
                                 <th className="px-3.5 py-2.5 text-[11px] font-semibold text-slate-500 uppercase tracking-tight">Patient Name / IDs</th>
                                 <th className="px-3.5 py-2.5 text-[11px] font-semibold text-slate-500 uppercase tracking-tight">Contact</th>
@@ -837,7 +878,9 @@ export const PatientsView: React.FC<PatientsViewProps> = ({ onNavigateToLeads, u
                             )}
                         </tbody>
                     </table>
+                </div>
 
+                <div className="pb-2 md:pb-0">
                     <Pagination
                         currentPage={currentPage}
                         totalPages={totalPages}
