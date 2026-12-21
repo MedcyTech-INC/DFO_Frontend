@@ -521,7 +521,7 @@ export const UnifiedConsultationPad: React.FC<UnifiedConsultationPadProps> = ({
                         : '📝 Only clinical notes will be saved (medications require doctor access)'}
                 </p>
                 <div className="flex items-center gap-3">
-                    {canPrescribe && (
+                    {isDoctorRole && (
                         <button
                             type="button"
                             onClick={() => setIsOrderTreatmentOpen(true)}
