@@ -106,7 +106,7 @@ export const ImportPreviewModal: React.FC<ImportPreviewModalProps> = ({
         await onRecheckResolved(payload);
     };
 
-    const displayedRows = activeTab === 'review' ? reviewRows.slice(0, 300) : greenRows.slice(0, 200);
+    const displayedRows = activeTab === 'review' ? reviewRows : greenRows.slice(0, 200);
 
     return (
         <div className="fixed inset-0 z-50 bg-black/45 backdrop-blur-[2px] flex items-center justify-center p-4">
@@ -314,9 +314,6 @@ export const ImportPreviewModal: React.FC<ImportPreviewModalProps> = ({
                                 })}
                             </tbody>
                         </table>
-                    )}
-                    {activeTab === 'review' && reviewRows.length > 300 && (
-                        <p className="text-[11px] text-slate-400 mt-3">Showing first 300 of {reviewRows.length.toLocaleString()} review rows. Use Download Rejected (.xlsx) to edit all offline.</p>
                     )}
                     {activeTab === 'green' && greenRows.length > 200 && (
                         <p className="text-[11px] text-slate-400 mt-3">Showing first 200 of {greenRows.length.toLocaleString()} Green rows.</p>
