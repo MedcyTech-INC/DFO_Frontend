@@ -12,8 +12,10 @@ import { Button } from './ui/Button';
 import { Input } from './ui/Input';
 import toast from 'react-hot-toast';
 import { Pagination } from './Pagination';
+import * as XLSX from 'xlsx';
 import { CsvRowFailure, parsePatientCsv } from '../utils/patientCsvParser';
 import { getOriginalPatientId } from '../utils/patientIdUtils';
+import { ImportPreviewModal } from './ImportPreviewModal';
 
 
 interface PatientsViewProps {
@@ -22,6 +24,25 @@ interface PatientsViewProps {
 }
 
 export const PatientsView: React.FC<PatientsViewProps> = ({ onNavigateToLeads, userRole }) => {
+    const isOrgAdmin = (() => {
+        try {
+            const u = JSON.parse(localStorage.getItem('user') || 'null');
+            return Boolean(u?.is_org_admin);
+        } catch {
+            return false;
+        }
+    })();
+    const [patientPreview, setPatientPreview] = useState<{
+        isOpen: boolean;
+        fileName: string;
+        greenRows: any[];
+        yellowRows: any[];
+        redRows: any[];
+        originalHeaderAoA: any[][];
+        originalColCount: number;
+    } | null>(null);
+    const [isPreviewCommitting, setIsPreviewCommitting] = useState(false);
+    const [previewProgress, setPreviewProgress] = useState<{ done: number; total: number } | null>(null);
     const location = useLocation();
     const [searchTerm, setSearchTerm] = useState('');
     const [filterStatus, setFilterStatus] = useState('All Patients');
@@ -265,6 +286,66 @@ export const PatientsView: React.FC<PatientsViewProps> = ({ onNavigateToLeads, u
         const file = event.target.files?.[0];
         if (!file) return;
 
+        try {
+            const buf = await file.arrayBuffer();
+            const wb = XLSX.read(buf, { type: 'array' });
+            const targetSheetName =
+                wb.SheetNames.find((n) => n.toLowerCase().includes('billing data') || n.toLowerCase().includes('patient')) ||
+                wb.SheetNames[0];
+            const ws = wb.Sheets[targetSheetName];
+            const aoa: any[][] = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '' });
+            if (aoa.length < 2) {
+                toast.error('Sheet appears empty');
+                if (fileInputRef.current) fileInputRef.current.value = '';
+                return;
+            }
+            const headers = (aoa[0] || []).map((h) => String(h || '').trim());
+            const rejectionIdx = headers.findIndex((h) => h.toLowerCase() === 'rejection reason');
+            const cleanColCount = rejectionIdx >= 0 ? rejectionIdx : headers.length;
+            const cleanHeaders = headers.slice(0, cleanColCount);
+
+            const parsedRows: any[] = [];
+            for (let r = 1; r < aoa.length; r++) {
+                const rawArr = aoa[r] || [];
+                const trimmed = rawArr.slice(0, cleanColCount);
+                if (trimmed.every((v) => String(v ?? '').trim() === '')) continue;
+                const obj: Record<string, any> = { rowIndex: r + 1, rawAoA: trimmed };
+                cleanHeaders.forEach((h, idx) => {
+                    if (h) obj[h] = trimmed[idx];
+                });
+                parsedRows.push(obj);
+            }
+
+            if (!parsedRows.length) {
+                toast.error('No patient rows found in file');
+                if (fileInputRef.current) fileInputRef.current.value = '';
+                return;
+            }
+
+            setIsImporting(true);
+            const previewRes = await api.previewPatientImport(parsedRows);
+            setIsImporting(false);
+            if (!previewRes.success || !previewRes.data) {
+                toast.error((previewRes as any)?.error || 'Preview failed');
+                if (fileInputRef.current) fileInputRef.current.value = '';
+                return;
+            }
+            setPatientPreview({
+                isOpen: true,
+                fileName: file.name,
+                greenRows: previewRes.data.green || [],
+                yellowRows: previewRes.data.yellow || [],
+                redRows: previewRes.data.red || [],
+                originalHeaderAoA: [cleanHeaders],
+                originalColCount: cleanColCount,
+            });
+        } catch (err: any) {
+            setIsImporting(false);
+            toast.error(err?.message || 'Failed to parse patient Excel');
+        } finally {
+            if (fileInputRef.current) fileInputRef.current.value = '';
+        }
+        return;
         const reader = new FileReader();
         reader.onload = async (e) => {
             const text = e.target?.result as string;
@@ -579,7 +660,7 @@ export const PatientsView: React.FC<PatientsViewProps> = ({ onNavigateToLeads, u
                             type="file"
                             ref={fileInputRef}
                             onChange={handleFileChange}
-                            accept=".csv"
+                            accept=".xlsx,.xls,.csv"
                             className="hidden"
                         />
                         <Button
@@ -590,15 +671,17 @@ export const PatientsView: React.FC<PatientsViewProps> = ({ onNavigateToLeads, u
                         >
                             <Download size={13} className="mr-1.5" /> Export
                         </Button>
-                        <Button
-                            variant="outline"
-                            size="sm"
-                            onClick={handleImportClick}
-                            disabled={isImporting}
-                            title="Import from CSV"
-                        >
-                            <Upload size={13} className="mr-1.5" /> {isImporting ? 'Importing...' : 'Import'}
-                        </Button>
+                        {isOrgAdmin && (
+                            <Button
+                                variant="outline"
+                                size="sm"
+                                onClick={handleImportClick}
+                                disabled={isImporting}
+                                title="Import Patients (Org Admin Only)"
+                            >
+                                <Upload size={13} className="mr-1.5" /> {isImporting ? 'Checking...' : 'Import'}
+                            </Button>
+                        )}
                         <Button
                             variant="primary"
                             size="sm"
@@ -799,6 +882,80 @@ export const PatientsView: React.FC<PatientsViewProps> = ({ onNavigateToLeads, u
                 onClose={() => setIsBookingModalOpen(false)}
                 onConfirm={handleBookingConfirm}
             />
+            {patientPreview && (
+                <ImportPreviewModal
+                    isOpen={patientPreview.isOpen}
+                    mode="patient"
+                    fileName={patientPreview.fileName}
+                    greenRows={patientPreview.greenRows}
+                    yellowRows={patientPreview.yellowRows}
+                    redRows={patientPreview.redRows}
+                    originalHeaderAoA={patientPreview.originalHeaderAoA}
+                    originalColCount={patientPreview.originalColCount}
+                    isCommitting={isPreviewCommitting}
+                    commitProgress={previewProgress}
+                    onClose={() => setPatientPreview(null)}
+                    onImportAllGreen={async () => {
+                        if (!patientPreview.greenRows.length) return;
+                        setIsPreviewCommitting(true);
+                        const total = patientPreview.greenRows.length;
+                        let insertedTotal = 0;
+                        try {
+                            for (let i = 0; i < total; i += 500) {
+                                const chunk = patientPreview.greenRows.slice(i, i + 500);
+                                setPreviewProgress({ done: i, total });
+                                const res = await api.commitPatientImport(chunk);
+                                if (res.success && res.data) {
+                                    insertedTotal += res.data.inserted || 0;
+                                }
+                            }
+                            setPreviewProgress({ done: total, total });
+                            toast.success(`Imported ${insertedTotal.toLocaleString()} clean patients`);
+                            setPatientPreview((prev) => (prev ? { ...prev, greenRows: [] } : null));
+                            fetchPatients();
+                        } catch (err: any) {
+                            toast.error(err?.message || 'Patient import failed');
+                        } finally {
+                            setIsPreviewCommitting(false);
+                            setPreviewProgress(null);
+                        }
+                    }}
+                    onRecheckResolved={async (editedRows) => {
+                        setIsPreviewCommitting(true);
+                        try {
+                            const previewRes = await api.previewPatientImport(editedRows);
+                            if (!previewRes.success || !previewRes.data) {
+                                toast.error('Re-check failed');
+                                return;
+                            }
+                            const nowGreen = previewRes.data.green || [];
+                            const stillYellow = previewRes.data.yellow || [];
+                            const stillRed = previewRes.data.red || [];
+                            let inserted = 0;
+                            if (nowGreen.length > 0) {
+                                const commitRes = await api.commitPatientImport(nowGreen);
+                                inserted = commitRes.data?.inserted || 0;
+                                fetchPatients();
+                            }
+                            toast.success(`Re-checked: ${inserted} imported, ${stillYellow.length + stillRed.length} still need review`);
+                            setPatientPreview((prev) =>
+                                prev
+                                    ? {
+                                          ...prev,
+                                          greenRows: [],
+                                          yellowRows: stillYellow,
+                                          redRows: stillRed,
+                                      }
+                                    : null,
+                            );
+                        } catch (err: any) {
+                            toast.error(err?.message || 'Re-check failed');
+                        } finally {
+                            setIsPreviewCommitting(false);
+                        }
+                    }}
+                />
+            )}
         </div>
     );
 };

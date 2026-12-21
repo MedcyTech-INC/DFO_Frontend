@@ -107,7 +107,7 @@ export const AppointmentsView: React.FC<AppointmentsViewProps> = ({ userRole }) 
         const fetchAppointments = async () => {
             try {
                 const results = await Promise.allSettled([
-                    api.getAppointments(showAllBranches ? { scope: 'org' } : undefined),
+                    api.getAppointments({ ...(showAllBranches ? { scope: 'org' } : {}), limit: 1000 }),
                     api.getPatients(),
                     api.getLeads(),
                     api.getDoctors(),

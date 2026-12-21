@@ -51,13 +51,47 @@ function getHeaders(): HeadersInit {
 }
 
 export const billingApi = {
-    async getLedger(filters?: { status?: string; search?: string; scope?: 'org' | 'branch' }): Promise<{ success: boolean; data: BillingRow[]; error?: string }> {
+    async getLedger(filters?: { status?: string; search?: string; scope?: 'org' | 'branch'; month?: string }): Promise<{
+        success: boolean;
+        data: BillingRow[];
+        summary?: { grand: number; paid: number; due: number; count: number };
+        error?: string;
+    }> {
         const params = new URLSearchParams();
         if (filters?.status && filters.status !== 'all') params.set('status', filters.status);
         if (filters?.search) params.set('search', filters.search);
         if (filters?.scope) params.set('scope', filters.scope);
+        if (filters?.month) params.set('month', filters.month);
         const res = await fetch(`${API_BASE}/api/v1/clinics/billing/ledger?${params.toString()}`, {
             headers: getHeaders(),
+        });
+        return res.json();
+    },
+
+    async previewBillingImport(payload: {
+        rows: any[];
+        branchMode?: 'patient_home_branch' | 'target_branch';
+        targetClinicId?: string;
+    }): Promise<{ success: boolean; data?: any; error?: string }> {
+        const cleanRows = (payload.rows || []).map(({ rawAoA, status, reason, candidates, matchedPatient, resolvedClinicId, resolvedBranchCode, ...rest }) => rest);
+        const res = await fetch(`${API_BASE}/api/v1/clinics/billing/import-preview`, {
+            method: 'POST',
+            headers: getHeaders(),
+            body: JSON.stringify({ ...payload, rows: cleanRows }),
+        });
+        return res.json();
+    },
+
+    async commitBillingImport(payload: {
+        rows: any[];
+        branchMode?: 'patient_home_branch' | 'target_branch';
+        targetClinicId?: string;
+    }): Promise<{ success: boolean; data?: any; error?: string }> {
+        const cleanRows = (payload.rows || []).map(({ rawAoA, status, reason, candidates, matchedPatient, resolvedClinicId, resolvedBranchCode, ...rest }) => rest);
+        const res = await fetch(`${API_BASE}/api/v1/clinics/billing/import-commit`, {
+            method: 'POST',
+            headers: getHeaders(),
+            body: JSON.stringify({ ...payload, rows: cleanRows }),
         });
         return res.json();
     },

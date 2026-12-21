@@ -197,6 +197,13 @@ export const PatientProfile: React.FC<PatientProfileProps> = ({ patient: initial
         }
     }, [activeTab, patient.id]);
 
+    useEffect(() => {
+        if (!patient?.name) return;
+        billingApi.getLedger({ search: patient.name, scope: 'org', month: 'all' }).then((res) => {
+            if (res.success) setPatientBills(res.data || []);
+        }).catch(() => { });
+    }, [patient.id, patient.name]);
+
     // Live Supabase Sync for Vitals
     const handleVitalUpdate = React.useCallback((newVital: any) => {
         setDashboardData((prev: any) => {
@@ -811,7 +818,7 @@ export const PatientProfile: React.FC<PatientProfileProps> = ({ patient: initial
                                                             <span className="truncate">
                                                                 {conditionsList[0]?.condition
                                                                     ? `Active note: ${conditionsList[0].condition}`
-                                                                    : `Registered on ${patient.registrationDate ? new Date(patient.registrationDate).toLocaleDateString() : 'clinic record'}`}
+                                                                    : `Registered on ${((patient as any)?.extra_details?.reg_date || patient.registrationDate) ? new Date((patient as any)?.extra_details?.reg_date || patient.registrationDate).toLocaleDateString() : 'clinic record'}`}
                                                             </span>
                                                             <ChevronRight className={`w-4 h-4 text-slate-400 shrink-0 transition-transform ${isHistoryModalOpen ? 'rotate-90' : ''}`} />
                                                         </div>

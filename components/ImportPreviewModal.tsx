@@ -1,0 +1,328 @@
+import React, { useMemo, useState } from 'react';
+import * as XLSX from 'xlsx';
+import { CheckCircle2, AlertTriangle, XCircle, Download, RefreshCw, X } from 'lucide-react';
+
+export interface ImportPreviewModalProps {
+    isOpen: boolean;
+    mode: 'patient' | 'billing';
+    fileName: string;
+    greenRows: any[];
+    yellowRows: any[];
+    redRows: any[];
+    /** Exact original top header rows (2D array) from the uploaded Excel sheet */
+    originalHeaderAoA: any[][];
+    /** Original column count before any trailing Rejection Reason column */
+    originalColCount: number;
+    /** Sheet merges from the uploaded Excel (if any, e.g. April Billing 2-row merged categories) */
+    originalMerges?: XLSX.Range[];
+    isCommitting?: boolean;
+    commitProgress?: { done: number; total: number } | null;
+    onImportAllGreen: () => Promise<void>;
+    onRecheckResolved: (editedYellowAndRedRows: any[]) => Promise<void>;
+    onClose: () => void;
+}
+
+export const ImportPreviewModal: React.FC<ImportPreviewModalProps> = ({
+    isOpen,
+    mode,
+    fileName,
+    greenRows,
+    yellowRows,
+    redRows,
+    originalHeaderAoA,
+    originalColCount,
+    originalMerges,
+    isCommitting = false,
+    commitProgress = null,
+    onImportAllGreen,
+    onRecheckResolved,
+    onClose,
+}) => {
+    const [activeTab, setActiveTab] = useState<'review' | 'green'>('review');
+    const [edits, setEdits] = useState<Record<number, { selectedPatientId?: string; confirmedYellow?: boolean; patientId?: string; name?: string; appDate?: string; phone?: string }>>({});
+
+    const reviewRows = useMemo(() => {
+        const sortedYellow = [...yellowRows].sort((a, b) => {
+            const keyA = String(a.patientId || a.name || '').toUpperCase();
+            const keyB = String(b.patientId || b.name || '').toUpperCase();
+            if (keyA !== keyB) return keyA.localeCompare(keyB);
+            return (a.rowIndex || 0) - (b.rowIndex || 0);
+        });
+        return [...sortedYellow, ...redRows];
+    }, [yellowRows, redRows]);
+
+    if (!isOpen) return null;
+
+    const updateEdit = (rowIndex: number, patch: Partial<{ selectedPatientId?: string; confirmedYellow?: boolean; patientId?: string; name?: string; appDate?: string; phone?: string }>) => {
+        setEdits((prev) => ({
+            ...prev,
+            [rowIndex]: { ...(prev[rowIndex] || {}), ...patch },
+        }));
+    };
+
+    const handleDownloadRejected = () => {
+        if (!reviewRows.length) return;
+        const headerAoA = originalHeaderAoA.map((row, rIdx) => {
+            const padded = [...row];
+            while (padded.length < originalColCount) padded.push('');
+            if (rIdx === 0) padded.push('Rejection Reason');
+            else padded.push('');
+            return padded;
+        });
+
+        const dataAoA = reviewRows.map((r) => {
+            const base = Array.isArray(r.rawAoA) ? [...r.rawAoA] : [];
+            while (base.length < originalColCount) base.push('');
+            const trimmed = base.slice(0, originalColCount);
+            trimmed.push(r.reason || (r.status === 'yellow' ? 'Needs review' : 'Rejected'));
+            return trimmed;
+        });
+
+        const ws = XLSX.utils.aoa_to_sheet([...headerAoA, ...dataAoA]);
+        if (originalMerges && originalMerges.length > 0) {
+            ws['!merges'] = originalMerges;
+        }
+        const wb = XLSX.utils.book_new();
+        XLSX.utils.book_append_sheet(wb, ws, mode === 'billing' ? 'Rejected Billing' : 'Rejected Patients');
+        const ts = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
+        const outName = mode === 'billing' ? `rejected_billing_rows_${ts}.xlsx` : `rejected_patient_rows_${ts}.xlsx`;
+        XLSX.writeFile(wb, outName);
+    };
+
+    const handleRecheckClick = async () => {
+        const payload = reviewRows.map((r) => {
+            const e = edits[r.rowIndex] || {};
+            return {
+                ...r,
+                ...(e.selectedPatientId !== undefined ? { selectedPatientId: e.selectedPatientId } : {}),
+                ...(e.confirmedYellow !== undefined ? { confirmedYellow: e.confirmedYellow } : {}),
+                ...(e.patientId !== undefined ? { patientId: e.patientId } : {}),
+                ...(e.name !== undefined ? { name: e.name } : {}),
+                ...(e.appDate !== undefined ? { appDate: e.appDate } : {}),
+                ...(e.phone !== undefined ? { phone: e.phone } : {}),
+                previousReason: r.reason,
+            };
+        });
+        await onRecheckResolved(payload);
+    };
+
+    const displayedRows = activeTab === 'review' ? reviewRows.slice(0, 300) : greenRows.slice(0, 200);
+
+    return (
+        <div className="fixed inset-0 z-50 bg-black/45 backdrop-blur-[2px] flex items-center justify-center p-4">
+            <div className="bg-white rounded-3xl shadow-2xl border border-slate-200 w-full max-w-6xl max-h-[90vh] flex flex-col overflow-hidden">
+                {/* Header */}
+                <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between gap-4">
+                    <div>
+                        <h3 className="text-base font-bold text-slate-900">
+                            {mode === 'billing' ? 'Monthly Billing Import Preview' : 'Patient Master Import Preview'}
+                        </h3>
+                        <p className="text-xs text-slate-500 mt-0.5">{fileName} — Org Admin Only</p>
+                    </div>
+                    <button
+                        type="button"
+                        onClick={onClose}
+                        disabled={isCommitting}
+                        className="p-2 rounded-full text-slate-400 hover:text-slate-700 hover:bg-slate-100"
+                    >
+                        <X className="w-4 h-4" />
+                    </button>
+                </div>
+
+                {/* Summary Bar + Primary Actions */}
+                <div className="px-6 py-3.5 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex flex-wrap items-center gap-2.5 text-xs font-semibold">
+                        <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-emerald-100 text-emerald-800">
+                            <CheckCircle2 className="w-3.5 h-3.5" /> Green (Ready): {greenRows.length.toLocaleString()}
+                        </span>
+                        <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-amber-100 text-amber-800">
+                            <AlertTriangle className="w-3.5 h-3.5" /> Yellow (Review): {yellowRows.length.toLocaleString()}
+                        </span>
+                        <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-rose-100 text-rose-800">
+                            <XCircle className="w-3.5 h-3.5" /> Red (Error): {redRows.length.toLocaleString()}
+                        </span>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                        {greenRows.length > 0 && (
+                            <button
+                                type="button"
+                                disabled={isCommitting}
+                                onClick={onImportAllGreen}
+                                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-semibold bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-50"
+                            >
+                                <CheckCircle2 className="w-3.5 h-3.5" />
+                                {isCommitting && commitProgress
+                                    ? `Importing (${commitProgress.done}/${commitProgress.total})...`
+                                    : `Import All Green (${greenRows.length.toLocaleString()})`}
+                            </button>
+                        )}
+                        {reviewRows.length > 0 && (
+                            <>
+                                <button
+                                    type="button"
+                                    disabled={isCommitting}
+                                    onClick={handleRecheckClick}
+                                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-semibold bg-neutral-900 text-white hover:bg-neutral-800 disabled:opacity-50"
+                                >
+                                    <RefreshCw className="w-3.5 h-3.5" /> Re-check & Import Resolved
+                                </button>
+                                <button
+                                    type="button"
+                                    disabled={isCommitting}
+                                    onClick={handleDownloadRejected}
+                                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full text-xs font-semibold border border-slate-300 bg-white text-slate-800 hover:bg-slate-100 disabled:opacity-50"
+                                >
+                                    <Download className="w-3.5 h-3.5" /> Download Rejected ({reviewRows.length})
+                                </button>
+                            </>
+                        )}
+                    </div>
+                </div>
+
+                {/* Tabs: Needs Review (Default) vs Ready (Green) */}
+                <div className="px-6 pt-2.5 border-b border-slate-200 flex items-center gap-6 text-xs font-semibold">
+                    <button
+                        type="button"
+                        onClick={() => setActiveTab('review')}
+                        className={`pb-2.5 border-b-2 ${
+                            activeTab === 'review' ? 'border-neutral-950 text-neutral-950' : 'border-transparent text-slate-400 hover:text-slate-700'
+                        }`}
+                    >
+                        Needs Review — Yellow & Red ({reviewRows.length.toLocaleString()})
+                    </button>
+                    <button
+                        type="button"
+                        onClick={() => setActiveTab('green')}
+                        className={`pb-2.5 border-b-2 ${
+                            activeTab === 'green' ? 'border-emerald-600 text-emerald-700' : 'border-transparent text-slate-400 hover:text-slate-700'
+                        }`}
+                    >
+                        Ready — Green ({greenRows.length.toLocaleString()})
+                    </button>
+                </div>
+
+                {/* Table */}
+                <div className="flex-1 overflow-auto p-6">
+                    {displayedRows.length === 0 ? (
+                        <div className="text-center py-12 text-sm text-slate-500">
+                            {activeTab === 'review'
+                                ? 'No Yellow or Red rows remaining! Everything is clean.'
+                                : 'No Green rows in this view.'}
+                        </div>
+                    ) : (
+                        <table className="w-full text-left text-xs border-collapse">
+                            <thead>
+                                <tr className="border-b border-slate-200 text-slate-500 font-semibold">
+                                    <th className="py-2 pr-3">Row</th>
+                                    <th className="py-2 pr-3">Status</th>
+                                    <th className="py-2 pr-3">Patient Id</th>
+                                    <th className="py-2 pr-3">Name</th>
+                                    <th className="py-2 pr-3">{mode === 'billing' ? 'App. Date' : 'Phone / Reg.At'}</th>
+                                    <th className="py-2 pr-3">Reason / Flag</th>
+                                    {activeTab === 'review' && <th className="py-2">Action / Resolve</th>}
+                                </tr>
+                            </thead>
+                            <tbody className="divide-y divide-slate-100">
+                                {displayedRows.map((r) => {
+                                    const e = edits[r.rowIndex] || {};
+                                    return (
+                                        <tr key={r.rowIndex} className="hover:bg-slate-50/70">
+                                            <td className="py-2.5 pr-3 text-slate-400 font-mono">#{r.rowIndex}</td>
+                                            <td className="py-2.5 pr-3">
+                                                <span
+                                                    className={`px-2 py-0.5 rounded-full font-semibold ${
+                                                        r.status === 'green'
+                                                            ? 'bg-emerald-100 text-emerald-800'
+                                                            : r.status === 'yellow'
+                                                              ? 'bg-amber-100 text-amber-800'
+                                                              : 'bg-rose-100 text-rose-800'
+                                                    }`}
+                                                >
+                                                    {r.status.toUpperCase()}
+                                                </span>
+                                            </td>
+                                            <td className="py-2.5 pr-3">
+                                                {activeTab === 'review' ? (
+                                                    <input
+                                                        type="text"
+                                                        value={e.patientId ?? (r.patientId || '')}
+                                                        onChange={(ev) => updateEdit(r.rowIndex, { patientId: ev.target.value })}
+                                                        className="border border-slate-200 rounded px-2 py-1 w-24 text-xs"
+                                                    />
+                                                ) : (
+                                                    <span className="font-mono">{r.patientId || '—'}</span>
+                                                )}
+                                            </td>
+                                            <td className="py-2.5 pr-3">
+                                                {activeTab === 'review' ? (
+                                                    <input
+                                                        type="text"
+                                                        value={e.name ?? (r.name || '')}
+                                                        onChange={(ev) => updateEdit(r.rowIndex, { name: ev.target.value })}
+                                                        className="border border-slate-200 rounded px-2 py-1 w-40 text-xs"
+                                                    />
+                                                ) : (
+                                                    <span className="font-medium text-slate-800">{r.name}</span>
+                                                )}
+                                            </td>
+                                            <td className="py-2.5 pr-3 text-slate-600">
+                                                {mode === 'billing' ? r.appDate || '—' : `${r.phone || '—'} (${r.regDate || '—'})`}
+                                            </td>
+                                            <td className="py-2.5 pr-3 text-slate-600 max-w-xs">{r.reason || 'Ready to import'}</td>
+                                            {activeTab === 'review' && (
+                                                <td className="py-2.5">
+                                                    {r.status === 'yellow' && mode === 'billing' && Array.isArray(r.candidates) && r.candidates.length > 0 ? (
+                                                        <div className="flex flex-col gap-1">
+                                                            <select
+                                                                value={e.selectedPatientId || ''}
+                                                                onChange={(ev) => updateEdit(r.rowIndex, { selectedPatientId: ev.target.value || undefined })}
+                                                                className="border border-slate-200 rounded px-2 py-1 text-xs max-w-[220px]"
+                                                            >
+                                                                <option value="">-- Pick matching patient --</option>
+                                                                {r.candidates.map((c: any) => (
+                                                                    <option key={c.id} value={c.id}>
+                                                                        {c.name} ({c.uhid})
+                                                                    </option>
+                                                                ))}
+                                                            </select>
+                                                            <label className="inline-flex items-center gap-1 text-[11px] text-slate-600">
+                                                                <input
+                                                                    type="checkbox"
+                                                                    checked={Boolean(e.confirmedYellow)}
+                                                                    onChange={(ev) => updateEdit(r.rowIndex, { confirmedYellow: ev.target.checked })}
+                                                                />
+                                                                Confirm match
+                                                            </label>
+                                                        </div>
+                                                    ) : r.status === 'yellow' ? (
+                                                        <label className="inline-flex items-center gap-1.5 text-[11px] text-slate-700">
+                                                            <input
+                                                                type="checkbox"
+                                                                checked={Boolean(e.confirmedYellow)}
+                                                                onChange={(ev) => updateEdit(r.rowIndex, { confirmedYellow: ev.target.checked })}
+                                                            />
+                                                            Confirm override
+                                                        </label>
+                                                    ) : (
+                                                        <span className="text-[11px] text-rose-600">Fix fields or export to Excel</span>
+                                                    )}
+                                                </td>
+                                            )}
+                                        </tr>
+                                    );
+                                })}
+                            </tbody>
+                        </table>
+                    )}
+                    {activeTab === 'review' && reviewRows.length > 300 && (
+                        <p className="text-[11px] text-slate-400 mt-3">Showing first 300 of {reviewRows.length.toLocaleString()} review rows. Use Download Rejected (.xlsx) to edit all offline.</p>
+                    )}
+                    {activeTab === 'green' && greenRows.length > 200 && (
+                        <p className="text-[11px] text-slate-400 mt-3">Showing first 200 of {greenRows.length.toLocaleString()} Green rows.</p>
+                    )}
+                </div>
+            </div>
+        </div>
+    );
+};

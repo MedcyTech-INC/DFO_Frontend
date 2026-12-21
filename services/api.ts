@@ -544,6 +544,22 @@ export const api = {
         });
     },
 
+    previewPatientImport: async (rows: any[], fallbackClinicId?: string) => {
+        return fetchJson<{ success: boolean; data: any }>(`${API_BASE_URL}/api/v1/clinics/patients/import-preview`, {
+            method: 'POST',
+            headers: getHeaders(),
+            body: JSON.stringify({ rows, fallbackClinicId }),
+        });
+    },
+
+    commitPatientImport: async (rows: any[], fallbackClinicId?: string) => {
+        return fetchJson<{ success: boolean; data: any }>(`${API_BASE_URL}/api/v1/clinics/patients/import-commit`, {
+            method: 'POST',
+            headers: getHeaders(),
+            body: JSON.stringify({ rows, fallbackClinicId }),
+        });
+    },
+
     // Medications
     addPrescription: async (data: { consultation_id?: string; patient_id: string; clinical_notes?: string; medications: any[] }) => {
         return fetchJson<any>(`${API_BASE_URL}/api/janmasethu/consultations/prescription`, {

@@ -16,6 +16,7 @@ import toast from 'react-hot-toast';
 import { billingApi, BillingGridMutation, BillingRow, CatalogItem } from '../services/billingApi';
 import { api } from '../services/api';
 import { OrgCatalogModal } from './OrgCatalogModal';
+import { ImportPreviewModal } from './ImportPreviewModal';
 
 const EMPTY_ROW = (): BillingRow => ({
     tempId: `tmp-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
@@ -59,14 +60,33 @@ export const BillingLedgerView: React.FC = () => {
     const [statusFilter, setStatusFilter] = useState<string>('all');
     const [modeFilter, setModeFilter] = useState<string>('all');
     const [categoryFilter, setCategoryFilter] = useState<string>('all');
+    const [selectedMonth, setSelectedMonth] = useState<string>('all');
     const [currentPage, setCurrentPage] = useState<number>(1);
     const pageSize = 20;
     const [selectedPatientId, setSelectedPatientId] = useState<string>('all');
     const [patientSearch, setPatientSearch] = useState<string>('');
+    const [debouncedSearch, setDebouncedSearch] = useState<string>('');
+    const [billingPreview, setBillingPreview] = useState<{
+        isOpen: boolean;
+        fileName: string;
+        greenRows: any[];
+        yellowRows: any[];
+        redRows: any[];
+        originalHeaderAoA: any[][];
+        originalColCount: number;
+        originalMerges?: XLSX.Range[];
+    } | null>(null);
+    const [isBillingPreviewCommitting, setIsBillingPreviewCommitting] = useState(false);
+    const [billingProgress, setBillingProgress] = useState<{ done: number; total: number } | null>(null);
+
+    useEffect(() => {
+        const t = setTimeout(() => setDebouncedSearch(patientSearch.trim()), 250);
+        return () => clearTimeout(t);
+    }, [patientSearch]);
 
     useEffect(() => {
         setCurrentPage(1);
-    }, [patientSearch, selectedPatientId, statusFilter, modeFilter, categoryFilter]);
+    }, [patientSearch, selectedPatientId, statusFilter, modeFilter, categoryFilter, selectedMonth]);
     const [showPatientDropdown, setShowPatientDropdown] = useState<boolean>(false);
     const [catalog, setCatalog] = useState<CatalogItem[]>([]);
     const [opPatients, setOpPatients] = useState<{ id: string; name: string; uhid?: string; branch_code?: string }[]>([]);
@@ -87,9 +107,14 @@ export const BillingLedgerView: React.FC = () => {
     const chatInputRef = useRef<HTMLInputElement>(null);
     const importInputRef = useRef<HTMLInputElement>(null);
 
-    const loadLedger = useCallback(async (status = statusFilter) => {
+    const loadLedger = useCallback(async (status = statusFilter, month = selectedMonth, search = debouncedSearch) => {
         try {
-            const res = await billingApi.getLedger({ status, scope: isOrgAdmin ? 'org' : 'branch' });
+            const res = await billingApi.getLedger({
+                status,
+                scope: isOrgAdmin ? 'org' : 'branch',
+                month,
+                search: search || undefined,
+            });
             if (res.success && res.data.length > 0) {
                 setRows(res.data);
             } else {
@@ -98,7 +123,7 @@ export const BillingLedgerView: React.FC = () => {
         } catch {
             setRows([]);
         }
-    }, [statusFilter, isOrgAdmin]);
+    }, [statusFilter, selectedMonth, debouncedSearch, isOrgAdmin]);
 
     useEffect(() => {
         loadLedger();
@@ -360,47 +385,149 @@ export const BillingLedgerView: React.FC = () => {
         }
     };
 
-    const handleImportFile = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const handleImportFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
         const file = e.target.files?.[0];
         if (!file) return;
-        const reader = new FileReader();
-        reader.onload = (evt) => {
-            try {
-                const wb = XLSX.read(evt.target?.result, { type: 'array' });
-                const ws = wb.Sheets[wb.SheetNames[0]];
-                const data = XLSX.utils.sheet_to_json<any>(ws);
-                if (!data.length) {
-                    toast.error('No rows found in file');
+        try {
+            const buf = await file.arrayBuffer();
+            const wb = XLSX.read(buf, { type: 'array' });
+            const matrixSheetName = wb.SheetNames.find((n) => {
+                const s = wb.Sheets[n];
+                const rows2: any[][] = XLSX.utils.sheet_to_json(s, { header: 1, defval: '' });
+                const sub = (rows2[1] || []).map((v) => String(v || '').trim().toLowerCase());
+                return sub.includes('cash') && sub.includes('upi');
+            });
+            const targetSheetName =
+                matrixSheetName ||
+                wb.SheetNames.find((n) => n.toLowerCase().includes('rejected') || (n.toLowerCase().includes('billing') && !n.toLowerCase().includes('billing data'))) ||
+                wb.SheetNames[0];
+            const ws = wb.Sheets[targetSheetName];
+            const aoa: any[][] = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '' });
+            const row0 = (aoa[0] || []).map((v) => String(v || '').trim());
+            const row1 = (aoa[1] || []).map((v) => String(v || '').trim());
+
+            const isMatrixFormat = row1.some((c) => c.toLowerCase() === 'cash') && row1.some((c) => c.toLowerCase() === 'upi');
+            if (isMatrixFormat) {
+                const rejectionColIdx = row0.findIndex((h) => h.toLowerCase() === 'rejection reason');
+                const originalColCount = rejectionColIdx >= 0 ? rejectionColIdx : Math.max(row0.length, row1.length);
+
+                // Resolve category name for each column from row0 (carry forward merged header)
+                const colCategory: string[] = [];
+                let activeCat = '';
+                for (let c = 0; c < originalColCount; c++) {
+                    if (row0[c]) activeCat = row0[c];
+                    colCategory[c] = activeCat;
+                }
+
+                const parseExcelSerialToIso = (val: any): string => {
+                    if (typeof val === 'number' && val > 20000 && val < 90000) {
+                        const d = XLSX.SSF.parse_date_code(val);
+                        if (d) return `${d.y}-${String(d.m).padStart(2, '0')}-${String(d.d).padStart(2, '0')}`;
+                    }
+                    const s = String(val || '').trim();
+                    if (/^\d{4}-\d{2}-\d{2}/.test(s)) return s.slice(0, 10);
+                    if (/^\d+(\.\d+)?$/.test(s)) {
+                        const d = XLSX.SSF.parse_date_code(Number(s));
+                        if (d) return `${d.y}-${String(d.m).padStart(2, '0')}-${String(d.d).padStart(2, '0')}`;
+                    }
+                    return '';
+                };
+
+                const parsedRows: any[] = [];
+                for (let r = 2; r < aoa.length; r++) {
+                    const rawArr = aoa[r] || [];
+                    const trimmed = rawArr.slice(0, originalColCount);
+                    const patientId = String(trimmed[0] ?? '').trim();
+                    const name = String(trimmed[1] ?? '').trim();
+                    const appDateRaw = trimmed[2];
+                    const companyName = String(trimmed[3] ?? '').trim();
+                    // Skip totals row where both Patient Id and Name are blank
+                    if (!patientId && !name) continue;
+
+                    const items: { category: string; payment_mode: string; amount: number }[] = [];
+                    const remarkParts: string[] = [];
+                    for (let c = 4; c < originalColCount; c++) {
+                        const modeLabel = row1[c];
+                        const cellVal = trimmed[c];
+                        if (['cash', 'card', 'bank', 'upi'].includes(modeLabel.toLowerCase())) {
+                            const amt = Number(cellVal || 0);
+                            if (!isNaN(amt) && amt > 0) {
+                                items.push({ category: colCategory[c] || 'General', payment_mode: modeLabel, amount: amt });
+                            }
+                        } else if (String(cellVal || '').trim()) {
+                            remarkParts.push(String(cellVal).trim());
+                        }
+                    }
+
+                    parsedRows.push({
+                        rowIndex: r + 1,
+                        patientId,
+                        name,
+                        appDate: parseExcelSerialToIso(appDateRaw),
+                        companyName,
+                        remarks: remarkParts.join(' | '),
+                        items,
+                        rawAoA: trimmed,
+                        rawRow: { patientId, name, appDate: appDateRaw, companyName },
+                    });
+                }
+
+                const previewRes = await billingApi.previewBillingImport({
+                    rows: parsedRows,
+                    branchMode: 'patient_home_branch',
+                });
+                if (!previewRes.success || !previewRes.data) {
+                    toast.error(previewRes.error || 'Billing preview failed');
                     return;
                 }
-                const imported: BillingRow[] = data.map((r: any) => {
-                    const row: BillingRow = {
-                        ...EMPTY_ROW(),
-                        invoice_number: String(r['BILL ID'] || r.Invoice || r.invoice_number || '').replace(/^#/, '').trim() || undefined,
-                        patient_name: String(r['PATIENT NAME'] || r.Patient || r.patient_name || '').trim(),
-                        service_name: String(r['SERVICE / TREATMENT'] || r.Service || r.service_name || r['Service / Item'] || 'OP Billing').trim(),
-                        category: String(r.CATEGORY || r.Category || r.category || 'General').trim(),
-                        quantity: Number(r.Qty || r.quantity || 1),
-                        unit_price: Number(r['TOTAL AMOUNT'] || r['Unit Price'] || r.Price || r.unit_price || 0),
-                        discount_pct: Number(r['Discount %'] || r['Disc %'] || r.discount_pct || 0),
-                        tax_pct: Number(r['Tax %'] || r.tax_pct || 0),
-                        status: (String(r.STATUS || r.Status || r.status || 'paid').toLowerCase() as any) || 'paid',
-                        payment_mode: (String(r['PAYMENT MODE'] || r.Mode || r.payment_mode || '').toLowerCase() as any) || '',
-                    };
-                    row.line_total = computeTotal(row);
-                    return row;
+                const rawAoAByRow = new Map<number, any[]>(parsedRows.map((p) => [p.rowIndex, p.rawAoA]));
+                const attachRawAoA = (list: any[]) => (list || []).map((item) => ({ ...item, rawAoA: item.rawAoA || rawAoAByRow.get(item.rowIndex) || [] }));
+                setBillingPreview({
+                    isOpen: true,
+                    fileName: file.name,
+                    greenRows: attachRawAoA(previewRes.data.green),
+                    yellowRows: attachRawAoA(previewRes.data.yellow),
+                    redRows: attachRawAoA(previewRes.data.red),
+                    originalHeaderAoA: [row0.slice(0, originalColCount), row1.slice(0, originalColCount)],
+                    originalColCount,
+                    originalMerges: ws['!merges'],
                 });
-                pushUndo(rows);
-                setRows((prev) => [...prev, ...imported]);
-                setIsNewSheetOnly(true);
-                setIsLedgerModalOpen(true);
-                toast.success(`Imported ${imported.length} row(s)`);
-            } catch {
-                toast.error('Failed to parse Excel/CSV file');
+                return;
             }
-        };
-        reader.readAsArrayBuffer(file);
-        e.target.value = '';
+
+            // Standard flat billing sheet fallback
+            const data = XLSX.utils.sheet_to_json<any>(ws);
+            if (!data.length) {
+                toast.error('No rows found in file');
+                return;
+            }
+            const imported: BillingRow[] = data.map((r: any) => {
+                const row: BillingRow = {
+                    ...EMPTY_ROW(),
+                    invoice_number: String(r['BILL ID'] || r.Invoice || r.invoice_number || '').replace(/^#/, '').trim() || undefined,
+                    patient_name: String(r['PATIENT NAME'] || r.Patient || r.patient_name || '').trim(),
+                    service_name: String(r['SERVICE / TREATMENT'] || r.Service || r.service_name || r['Service / Item'] || 'OP Billing').trim(),
+                    category: String(r.CATEGORY || r.Category || r.category || 'General').trim(),
+                    quantity: Number(r.Qty || r.quantity || 1),
+                    unit_price: Number(r['TOTAL AMOUNT'] || r['Unit Price'] || r.Price || r.unit_price || 0),
+                    discount_pct: Number(r['Discount %'] || r['Disc %'] || r.discount_pct || 0),
+                    tax_pct: Number(r['Tax %'] || r.tax_pct || 0),
+                    status: (String(r.STATUS || r.Status || r.status || 'paid').toLowerCase() as any) || 'paid',
+                    payment_mode: (String(r['PAYMENT MODE'] || r.Mode || r.payment_mode || '').toLowerCase() as any) || '',
+                };
+                row.line_total = computeTotal(row);
+                return row;
+            });
+            pushUndo(rows);
+            setRows((prev) => [...prev, ...imported]);
+            setIsNewSheetOnly(true);
+            setIsLedgerModalOpen(true);
+            toast.success(`Imported ${imported.length} row(s)`);
+        } catch (err: any) {
+            toast.error(err?.message || 'Failed to parse Excel/CSV file');
+        } finally {
+            e.target.value = '';
+        }
     };
 
     const handleExportXlsx = () => {
@@ -651,7 +778,11 @@ export const BillingLedgerView: React.FC = () => {
                             <div className="w-8 h-8 rounded-full bg-white/60 flex items-center justify-center text-[#0D0E10] font-semibold text-xs">
                                 ₹
                             </div>
-                            <p className="text-xs font-semibold text-[#0D0E10]">Revenue this month</p>
+                            <p className="text-xs font-semibold text-[#0D0E10]">
+                                {selectedMonth === 'all'
+                                    ? 'Revenue — All Months'
+                                    : `Revenue — ${new Date(`${selectedMonth}-01T00:00:00`).toLocaleDateString('en-US', { month: 'short', year: 'numeric' })}`}
+                            </p>
                         </div>
                         <div className="flex items-baseline gap-2">
                             <span className="font-display text-2xl font-bold text-[#0D0E10]">₹{totals.grand.toLocaleString()}</span>
@@ -694,13 +825,15 @@ export const BillingLedgerView: React.FC = () => {
                             Org Catalog
                         </button>
                     )}
-                    <button
-                        type="button"
-                        onClick={() => importInputRef.current?.click()}
-                        className="inline-flex items-center gap-1.5 text-xs font-medium px-3 py-2 rounded-full border border-slate-200 bg-white hover:bg-slate-50"
-                    >
-                        <Upload className="w-3.5 h-3.5" /> Import
-                    </button>
+                    {isOrgAdmin && (
+                        <button
+                            type="button"
+                            onClick={() => importInputRef.current?.click()}
+                            className="inline-flex items-center gap-1.5 text-xs font-medium px-3 py-2 rounded-full border border-slate-200 bg-white hover:bg-slate-50"
+                        >
+                            <Upload className="w-3.5 h-3.5" /> Import
+                        </button>
+                    )}
                     <button
                         type="button"
                         onClick={handleExportXlsx}
@@ -739,8 +872,8 @@ export const BillingLedgerView: React.FC = () => {
                                 loadLedger(tab.value);
                             }}
                             className={`pb-2.5 border-b-2 transition-colors ${active
-                                    ? 'border-neutral-950 text-neutral-950'
-                                    : 'border-transparent text-slate-400 hover:text-slate-700'
+                                ? 'border-neutral-950 text-neutral-950'
+                                : 'border-transparent text-slate-400 hover:text-slate-700'
                                 }`}
                         >
                             {tab.label}
@@ -826,6 +959,25 @@ export const BillingLedgerView: React.FC = () => {
                         <option value="insurance">Insurance</option>
                         <option value="bank_transfer">Bank Transfer</option>
                     </select>
+                    <div className="flex items-center gap-1.5">
+                        <input
+                            type="month"
+                            value={selectedMonth === 'all' ? '' : selectedMonth}
+                            onChange={(e) => setSelectedMonth(e.target.value || 'all')}
+                            title="Filter by Bill Date Month"
+                            className="text-sm border border-slate-200 rounded-lg px-2.5 py-1.5 bg-white text-slate-700"
+                        />
+                        <button
+                            type="button"
+                            onClick={() => setSelectedMonth(selectedMonth === 'all' ? new Date().toISOString().slice(0, 7) : 'all')}
+                            className={`text-xs font-medium px-2.5 py-1.5 rounded-lg border ${selectedMonth === 'all'
+                                ? 'bg-neutral-900 text-white border-neutral-900'
+                                : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+                                }`}
+                        >
+                            All Months
+                        </button>
+                    </div>
                     <select
                         value={statusFilter}
                         onChange={(e) => {
@@ -859,18 +1011,15 @@ export const BillingLedgerView: React.FC = () => {
                     </thead>
                     <tbody className="divide-y divide-slate-100">
                         {(() => {
-                            const isSearching = Boolean(patientSearch.trim()) || selectedPatientId !== 'all';
-                            const displayList = isSearching
-                                ? visibleRows
-                                    .filter((r) => r.patient_name || r.service_name)
-                                    .map((r, i) => ({
-                                        key: r.id || r.tempId || `row-${i}`,
-                                        representative: r,
-                                        count: 1,
-                                        totalAmount: computeTotal(r),
-                                        status: r.status,
-                                    }))
-                                : groupedPatients;
+                            const displayList = visibleRows
+                                .filter((r) => r.patient_name || r.service_name)
+                                .map((r, i) => ({
+                                    key: r.id || r.tempId || `row-${i}`,
+                                    representative: r,
+                                    count: 1,
+                                    totalAmount: computeTotal(r),
+                                    status: r.status,
+                                }));
 
                             if (displayList.length === 0) {
                                 return (
@@ -935,10 +1084,7 @@ export const BillingLedgerView: React.FC = () => {
 
             {/* Pagination Footer */}
             {(() => {
-                const isSearching = Boolean(patientSearch.trim()) || selectedPatientId !== 'all';
-                const totalFiltered = isSearching
-                    ? visibleRows.filter((r) => r.patient_name || r.service_name).length
-                    : groupedPatients.length;
+                const totalFiltered = visibleRows.filter((r) => r.patient_name || r.service_name).length;
                 const totalPages = Math.max(1, Math.ceil(totalFiltered / pageSize));
                 const startIdx = totalFiltered === 0 ? 0 : (currentPage - 1) * pageSize + 1;
                 const endIdx = Math.min(totalFiltered, currentPage * pageSize);
@@ -1215,6 +1361,92 @@ export const BillingLedgerView: React.FC = () => {
                     });
                 }}
             />
+            {billingPreview && (
+                <ImportPreviewModal
+                    isOpen={billingPreview.isOpen}
+                    mode="billing"
+                    fileName={billingPreview.fileName}
+                    greenRows={billingPreview.greenRows}
+                    yellowRows={billingPreview.yellowRows}
+                    redRows={billingPreview.redRows}
+                    originalHeaderAoA={billingPreview.originalHeaderAoA}
+                    originalColCount={billingPreview.originalColCount}
+                    originalMerges={billingPreview.originalMerges}
+                    isCommitting={isBillingPreviewCommitting}
+                    commitProgress={billingProgress}
+                    onClose={() => setBillingPreview(null)}
+                    onImportAllGreen={async () => {
+                        if (!billingPreview.greenRows.length) return;
+                        setIsBillingPreviewCommitting(true);
+                        const total = billingPreview.greenRows.length;
+                        let insertedBills = 0;
+                        let createdOps = 0;
+                        try {
+                            for (let i = 0; i < total; i += 250) {
+                                const chunk = billingPreview.greenRows.slice(i, i + 250);
+                                setBillingProgress({ done: i, total });
+                                const res = await billingApi.commitBillingImport({
+                                    rows: chunk,
+                                    branchMode: 'patient_home_branch',
+                                });
+                                if (res.success && res.data) {
+                                    insertedBills += res.data.insertedBills || 0;
+                                    createdOps += res.data.createdOps || 0;
+                                }
+                            }
+                            setBillingProgress({ done: total, total });
+                            toast.success(`Imported ${insertedBills} bills & ${createdOps} OP visits`);
+                            setBillingPreview((prev) => (prev ? { ...prev, greenRows: [] } : null));
+                            loadLedger();
+                        } catch (err: any) {
+                            toast.error(err?.message || 'Billing import failed');
+                        } finally {
+                            setIsBillingPreviewCommitting(false);
+                            setBillingProgress(null);
+                        }
+                    }}
+                    onRecheckResolved={async (editedRows) => {
+                        setIsBillingPreviewCommitting(true);
+                        try {
+                            const previewRes = await billingApi.previewBillingImport({
+                                rows: editedRows,
+                                branchMode: 'patient_home_branch',
+                            });
+                            if (!previewRes.success || !previewRes.data) {
+                                toast.error('Re-check failed');
+                                return;
+                            }
+                            const nowGreen = previewRes.data.green || [];
+                            const stillYellow = previewRes.data.yellow || [];
+                            const stillRed = previewRes.data.red || [];
+                            let insertedBills = 0;
+                            if (nowGreen.length > 0) {
+                                const commitRes = await billingApi.commitBillingImport({
+                                    rows: nowGreen,
+                                    branchMode: 'patient_home_branch',
+                                });
+                                insertedBills = commitRes.data?.insertedBills || 0;
+                                loadLedger();
+                            }
+                            toast.success(`Re-checked: ${insertedBills} bills imported, ${stillYellow.length + stillRed.length} still need review`);
+                            setBillingPreview((prev) =>
+                                prev
+                                    ? {
+                                        ...prev,
+                                        greenRows: [],
+                                        yellowRows: stillYellow,
+                                        redRows: stillRed,
+                                    }
+                                    : null,
+                            );
+                        } catch (err: any) {
+                            toast.error(err?.message || 'Re-check failed');
+                        } finally {
+                            setIsBillingPreviewCommitting(false);
+                        }
+                    }}
+                />
+            )}
         </div >
     );
 };
