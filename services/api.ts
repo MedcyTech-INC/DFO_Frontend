@@ -545,10 +545,14 @@ export const api = {
     },
 
     previewPatientImport: async (rows: any[], fallbackClinicId?: string) => {
+        const requestBody = JSON.stringify({ rows, fallbackClinicId });
+        const requestBytes = new Blob([requestBody]).size;
+        const requestMiB = (requestBytes / (1024 * 1024)).toFixed(2);
+        console.info(`[Patient Import] Preview request payload: ${requestBytes.toLocaleString()} bytes (${requestMiB} MiB); frontend Nginx limit configured as 25 MiB.`);
         return fetchJson<{ success: boolean; data: any }>(`${API_BASE_URL}/api/v1/clinics/patients/import-preview`, {
             method: 'POST',
             headers: getHeaders(),
-            body: JSON.stringify({ rows, fallbackClinicId }),
+            body: requestBody,
         });
     },
 
