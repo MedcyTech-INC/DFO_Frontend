@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+    AlertTriangle,
     Check,
     Download,
     Terminal,
@@ -56,6 +57,7 @@ export const BillingLedgerView: React.FC = () => {
     const [rows, setRows] = useState<BillingRow[]>([EMPTY_ROW()]);
     const [undoStack, setUndoStack] = useState<BillingRow[][]>([]);
     const [deletedIds, setDeletedIds] = useState<string[]>([]);
+    const [pendingDeleteIndex, setPendingDeleteIndex] = useState<number | null>(null);
     const [selectedIds, setSelectedIds] = useState<string[]>([]);
     const [statusFilter, setStatusFilter] = useState<string>('all');
     const [modeFilter, setModeFilter] = useState<string>('all');
@@ -375,6 +377,12 @@ export const BillingLedgerView: React.FC = () => {
             const next = prev.filter((_, i) => i !== index);
             return next.length > 0 ? next : [EMPTY_ROW()];
         });
+    };
+
+    const confirmDeleteRow = () => {
+        if (pendingDeleteIndex === null) return;
+        deleteRow(pendingDeleteIndex);
+        setPendingDeleteIndex(null);
     };
 
     const handlePasteFromExcel = (e: React.ClipboardEvent<HTMLTableElement>) => {
@@ -1386,7 +1394,7 @@ export const BillingLedgerView: React.FC = () => {
                                                 <span className="font-display text-sm font-bold text-[#0D0E10]">
                                                     ₹{computeTotal(row).toFixed(2)}
                                                 </span>
-                                                <button onClick={() => deleteRow(idx)} className="text-red-500 hover:text-red-700 p-1" title="Delete row">
+                                                <button onClick={() => setPendingDeleteIndex(idx)} className="text-red-500 hover:text-red-700 p-1" title="Delete row">
                                                     <Trash2 className="w-4 h-4" />
                                                 </button>
                                             </div>
@@ -1642,7 +1650,7 @@ export const BillingLedgerView: React.FC = () => {
                                                     </select>
                                                 </td>
                                                 <td className="p-1 text-center">
-                                                    <button onClick={() => deleteRow(idx)} className="text-slate-400 hover:text-red-600 p-1" title="Delete row">
+                                                    <button onClick={() => setPendingDeleteIndex(idx)} className="text-slate-400 hover:text-red-600 p-1" title="Delete row">
                                                         <Trash2 className="w-3.5 h-3.5" />
                                                     </button>
                                                 </td>
@@ -1664,6 +1672,45 @@ export const BillingLedgerView: React.FC = () => {
                     </div>
                 </div>
             )}
+            {pendingDeleteIndex !== null && rows[pendingDeleteIndex] && (() => {
+                const targetRow = rows[pendingDeleteIndex];
+                const itemLabel = targetRow.service_name?.trim() || 'this billing row';
+                const totalAmount = computeTotal(targetRow).toFixed(2);
+                return (
+                    <div className="fixed inset-0 z-[60] bg-black/40 backdrop-blur-xs flex items-center justify-center p-4">
+                        <div className="bg-white rounded-3xl border border-[rgba(13,14,16,0.06)] max-w-md w-full p-6 space-y-4">
+                            <div className="flex items-start gap-3">
+                                <div className="w-10 h-10 rounded-full bg-red-50 text-red-600 flex items-center justify-center shrink-0">
+                                    <AlertTriangle className="w-5 h-5" />
+                                </div>
+                                <div className="space-y-1">
+                                    <h3 className="text-base font-semibold text-[#0D0E10]">Confirm Deletion</h3>
+                                    <p className="text-sm text-[#8B929A]">
+                                        Are you sure you want to delete <span className="font-medium text-[#0D0E10]">{itemLabel}</span> (₹{totalAmount})?
+                                        {targetRow.id ? ' This saved item will be removed when you save changes.' : ''}
+                                    </p>
+                                </div>
+                            </div>
+                            <div className="flex items-center justify-end gap-2 pt-2">
+                                <button
+                                    type="button"
+                                    onClick={() => setPendingDeleteIndex(null)}
+                                    className="px-4 py-2 rounded-full text-sm font-medium text-[#0D0E10] bg-[#F4F5F7] hover:bg-slate-200 transition-colors"
+                                >
+                                    Cancel
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={confirmDeleteRow}
+                                    className="px-4 py-2 rounded-full text-sm font-medium text-white bg-red-600 hover:bg-red-700 transition-colors"
+                                >
+                                    Delete
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                );
+            })()}
             <OrgCatalogModal
                 isOpen={isOrgCatalogOpen}
                 onClose={() => setIsOrgCatalogOpen(false)}
