@@ -97,9 +97,22 @@ export const billingApi = {
     },
 
     async batchUpsert(rows: BillingRow[], deletedIds: string[] = []): Promise<{ success: boolean; data?: BillingRow[]; error?: string }> {
-        const sanitizedRows = rows.map(({ tempId, line_total, payment_mode, ...rest }) => ({
-            ...rest,
-            ...(payment_mode ? { payment_mode } : {}),
+        const sanitizedRows = rows.map((r) => ({
+            ...(r.id ? { id: r.id } : {}),
+            ...(r.invoice_number ? { invoice_number: r.invoice_number } : {}),
+            ...(r.bill_date ? { bill_date: String(r.bill_date).slice(0, 10) } : {}),
+            ...(r.patient_id ? { patient_id: r.patient_id } : {}),
+            patient_name: r.patient_name,
+            service_name: r.service_name,
+            ...(r.category ? { category: r.category } : {}),
+            quantity: Number(r.quantity ?? 1),
+            unit_price: Number(r.unit_price ?? 0),
+            discount_pct: Number(r.discount_pct ?? 0),
+            tax_pct: Number(r.tax_pct ?? 0),
+            ...(r.status ? { status: r.status } : {}),
+            ...(r.payment_mode ? { payment_mode: r.payment_mode } : {}),
+            ...(r.paid_amount !== undefined && r.paid_amount !== null ? { paid_amount: Number(r.paid_amount) } : {}),
+            ...(r.notes ? { notes: r.notes } : {}),
         }));
         const res = await fetch(`${API_BASE}/api/v1/clinics/billing/batch-upsert`, {
             method: 'POST',

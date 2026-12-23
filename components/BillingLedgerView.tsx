@@ -94,8 +94,10 @@ export const BillingLedgerView: React.FC = () => {
     }, [patientSearch, selectedPatientId, statusFilter, modeFilter, categoryFilter, selectedMonth]);
     const [showPatientDropdown, setShowPatientDropdown] = useState<boolean>(false);
     const [catalog, setCatalog] = useState<CatalogItem[]>([]);
-    const [opPatients, setOpPatients] = useState<{ id: string; name: string; uhid?: string; branch_code?: string }[]>([]);
+    const [opPatients, setOpPatients] = useState<{ id: string; name: string; uhid?: string; branch_code?: string; mobile?: string; email?: string; gender?: string; age?: string | number; area?: string; city?: string }[]>([]);
     const [modalPatientSearch, setModalPatientSearch] = useState<string>('');
+    const [activeModalPatientRow, setActiveModalPatientRow] = useState<number | null>(null);
+    const [focusedPatientInfo, setFocusedPatientInfo] = useState<{ id?: string; name: string; uhid?: string; branch_code?: string; mobile?: string; email?: string; gender?: string; age?: string | number; area?: string; city?: string } | null>(null);
     const [isSaving, setIsSaving] = useState(false);
 
     // Chat command pop-out state
@@ -151,11 +153,47 @@ export const BillingLedgerView: React.FC = () => {
                     name: p.full_name || p.name || 'Unknown',
                     uhid: p.uhid || p.patient_uid || p.clinic_patient_id,
                     branch_code: p.branch_code || p.clinic?.branch_code || undefined,
+                    mobile: p.mobile || p.phone || '',
+                    email: p.email || '',
+                    gender: p.gender || '',
+                    age: p.age || '',
+                    area: p.area || '',
+                    city: p.city || '',
                 })));
             }).catch(() => { });
         }, 250);
         return () => clearTimeout(timer);
     }, [patientSearch, modalPatientSearch]);
+
+    useEffect(() => {
+        if (!isLedgerModalOpen || !focusedPatientName) {
+            if (!focusedPatientName) setFocusedPatientInfo(null);
+            return;
+        }
+        const localMatch = opPatients.find((p) => p.name.trim().toLowerCase() === focusedPatientName.trim().toLowerCase());
+        if (localMatch) {
+            setFocusedPatientInfo(localMatch);
+            return;
+        }
+        api.getPatients({ page: 1, limit: 5, q: focusedPatientName, scope: 'org' }).then((res: any) => {
+            const items = Array.isArray(res) ? res : Array.isArray(res?.data) ? res.data : res?.data?.items || res?.items || [];
+            const match = items.find((p: any) => (p.full_name || p.name || '').trim().toLowerCase() === focusedPatientName.trim().toLowerCase()) || items[0];
+            if (match) {
+                setFocusedPatientInfo({
+                    id: match.id,
+                    name: match.full_name || match.name || focusedPatientName,
+                    uhid: match.uhid || match.patient_uid || match.clinic_patient_id,
+                    branch_code: match.branch_code || match.clinic?.branch_code || undefined,
+                    mobile: match.mobile || match.phone || '',
+                    email: match.email || '',
+                    gender: match.gender || '',
+                    age: match.age || '',
+                    area: match.area || '',
+                    city: match.city || '',
+                });
+            }
+        }).catch(() => { });
+    }, [isLedgerModalOpen, focusedPatientName, opPatients]);
 
     // Auto-load patient's undergone treatments into billing grid when a patient is selected
     useEffect(() => {
@@ -1004,15 +1042,18 @@ export const BillingLedgerView: React.FC = () => {
 
             {/* Clean Billing Log: Stacked Cards on Mobile (zero horizontal scroll), Table on Tablet/Desktop */}
             {(() => {
-                const displayList = visibleRows
-                    .filter((r) => r.patient_name || r.service_name)
-                    .map((r, i) => ({
-                        key: r.id || r.tempId || `row-${i}`,
-                        representative: r,
-                        count: 1,
-                        totalAmount: computeTotal(r),
-                        status: r.status,
-                    }));
+                const isSearching = Boolean(patientSearch.trim()) || selectedPatientId !== 'all';
+                const displayList = isSearching
+                    ? visibleRows
+                        .filter((r) => r.patient_name || r.service_name)
+                        .map((r, i) => ({
+                            key: r.id || r.tempId || `row-${i}`,
+                            representative: r,
+                            count: 1,
+                            totalAmount: computeTotal(r),
+                            status: r.status,
+                        }))
+                    : groupedPatients;
                 const pageItems = displayList.slice((currentPage - 1) * pageSize, currentPage * pageSize);
 
                 if (displayList.length === 0) {
@@ -1147,7 +1188,10 @@ export const BillingLedgerView: React.FC = () => {
 
             {/* Pagination Footer */}
             {(() => {
-                const totalFiltered = visibleRows.filter((r) => r.patient_name || r.service_name).length;
+                const isSearching = Boolean(patientSearch.trim()) || selectedPatientId !== 'all';
+                const totalFiltered = isSearching
+                    ? visibleRows.filter((r) => r.patient_name || r.service_name).length
+                    : groupedPatients.length;
                 const totalPages = Math.max(1, Math.ceil(totalFiltered / pageSize));
                 const startIdx = totalFiltered === 0 ? 0 : (currentPage - 1) * pageSize + 1;
                 const endIdx = Math.min(totalFiltered, currentPage * pageSize);
@@ -1183,7 +1227,107 @@ export const BillingLedgerView: React.FC = () => {
                     <div className="bg-white rounded-2xl sm:rounded-3xl border border-[rgba(13,14,16,0.06)] shadow-2xl w-full sm:w-[95vw] max-w-7xl h-[92vh] sm:h-[85vh] flex flex-col p-3 sm:p-6 gap-3 sm:gap-4 overflow-hidden">
                         {/* Modal Header */}
                         <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[rgba(13,14,16,0.06)] shrink-0">
-                            <h2 className="font-display text-base font-bold text-[#0D0E10]">New Billing</h2>
+                            <div className="flex flex-col gap-1 min-w-0">
+                                <div className="flex flex-wrap items-center gap-2 min-w-0">
+                                    <h2 className="font-display text-base font-bold text-[#0D0E10] truncate">
+                                        {focusedPatientName ? `New Billing — ${focusedPatientName}` : 'New Billing'}
+                                    </h2>
+                                    {!focusedPatientName && (
+                                        <div className="relative w-64 sm:w-80">
+                                            <input
+                                                type="text"
+                                                value={modalPatientSearch}
+                                                onFocus={() => setActiveModalPatientRow(-1)}
+                                                onBlur={() => setTimeout(() => setActiveModalPatientRow((cur) => (cur === -1 ? null : cur)), 180)}
+                                                onChange={(e) => {
+                                                    setActiveModalPatientRow(-1);
+                                                    setModalPatientSearch(e.target.value);
+                                                }}
+                                                placeholder="Search patient (name, phone, UHID, area)..."
+                                                className="w-full bg-[#F4F5F7] border border-slate-200 rounded-full px-3.5 py-1.5 text-xs text-[#0D0E10] placeholder:text-[#8B929A] focus:outline-none focus:bg-white focus:ring-1 focus:ring-[#0D0E10]/20"
+                                            />
+                                            {activeModalPatientRow === -1 && opPatients.length > 0 && (
+                                                <div className="absolute left-0 right-0 top-full mt-1 max-h-60 overflow-auto bg-white border border-slate-200 rounded-xl shadow-xl z-50 divide-y divide-slate-100">
+                                                    {opPatients.slice(0, 25).map((p) => (
+                                                        <button
+                                                            key={p.id}
+                                                            type="button"
+                                                            onMouseDown={() => {
+                                                                setFocusedPatientName(p.name);
+                                                                setFocusedPatientInfo(p);
+                                                                setRows((prev) => prev.map((r) => (!r.id ? { ...r, patient_id: p.id, patient_name: p.name } : r)));
+                                                                setActiveModalPatientRow(null);
+                                                                setModalPatientSearch('');
+                                                            }}
+                                                            className="w-full text-left px-3 py-2 hover:bg-blue-50/70 transition-colors"
+                                                        >
+                                                            <div className="font-semibold text-slate-900 flex items-center justify-between gap-2 text-xs">
+                                                                <span className="truncate">{p.name}</span>
+                                                                {p.branch_code && (
+                                                                    <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 shrink-0">
+                                                                        {p.branch_code}
+                                                                    </span>
+                                                                )}
+                                                            </div>
+                                                            <div className="text-[11px] text-slate-500 truncate mt-0.5">
+                                                                {[p.mobile, p.uhid, p.gender && p.age ? `${p.gender}/${p.age}` : (p.gender || p.age), p.area || p.city, p.email].filter(Boolean).join(' • ')}
+                                                            </div>
+                                                        </button>
+                                                    ))}
+                                                </div>
+                                            )}
+                                        </div>
+                                    )}
+                                    {focusedPatientName && isNewSheetOnly && (
+                                        <button
+                                            type="button"
+                                            onClick={() => {
+                                                setFocusedPatientName(null);
+                                                setFocusedPatientInfo(null);
+                                                setModalPatientSearch('');
+                                                setRows((prev) => prev.map((r) => (!r.id ? { ...r, patient_id: undefined, patient_name: '' } : r)));
+                                            }}
+                                            className="text-[11px] font-medium px-2.5 py-0.5 rounded-full bg-[#F4F5F7] text-[#8B929A] hover:text-[#0D0E10]"
+                                        >
+                                            Change Patient
+                                        </button>
+                                    )}
+                                </div>
+                                {focusedPatientName && focusedPatientInfo && (
+                                    <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-[#8B929A]">
+                                        {focusedPatientInfo.uhid && (
+                                            <span className="px-2 py-0.5 rounded-full bg-[#F4F5F7] text-[#0D0E10] font-mono font-medium">
+                                                {focusedPatientInfo.uhid}
+                                            </span>
+                                        )}
+                                        {focusedPatientInfo.mobile && (
+                                            <span className="px-2 py-0.5 rounded-full bg-[#F4F5F7] text-[#0D0E10]">
+                                                {focusedPatientInfo.mobile}
+                                            </span>
+                                        )}
+                                        {(focusedPatientInfo.gender || focusedPatientInfo.age) && (
+                                            <span className="px-2 py-0.5 rounded-full bg-[#F4F5F7] text-[#0D0E10]">
+                                                {[focusedPatientInfo.gender, focusedPatientInfo.age ? `${focusedPatientInfo.age}y` : ''].filter(Boolean).join(' • ')}
+                                            </span>
+                                        )}
+                                        {(focusedPatientInfo.area || focusedPatientInfo.city) && (
+                                            <span className="px-2 py-0.5 rounded-full bg-[#F4F5F7] text-[#0D0E10]">
+                                                {[focusedPatientInfo.area, focusedPatientInfo.city].filter(Boolean).join(', ')}
+                                            </span>
+                                        )}
+                                        {focusedPatientInfo.branch_code && (
+                                            <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 font-semibold">
+                                                {focusedPatientInfo.branch_code}
+                                            </span>
+                                        )}
+                                        {focusedPatientInfo.email && (
+                                            <span className="px-2 py-0.5 rounded-full bg-[#F4F5F7] text-[#0D0E10]">
+                                                {focusedPatientInfo.email}
+                                            </span>
+                                        )}
+                                    </div>
+                                )}
+                            </div>
                             <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
                                 <button
                                     onClick={addRow}
@@ -1231,7 +1375,9 @@ export const BillingLedgerView: React.FC = () => {
                                     <div key={rowKey} className="bg-[#F4F5F7]/60 rounded-2xl border border-[rgba(13,14,16,0.06)] p-3 space-y-2">
                                         <div className="flex items-start justify-between gap-2">
                                             <div className="min-w-0">
-                                                <p className="text-xs font-semibold text-[#0D0E10] truncate">{row.patient_name || 'New Patient'}</p>
+                                                {!focusedPatientName && (
+                                                    <p className="text-xs font-semibold text-[#0D0E10] truncate">{row.patient_name || 'New Patient'}</p>
+                                                )}
                                                 <p className="text-[11px] text-[#8B929A]">
                                                     {row.bill_date ? new Date(row.bill_date).toLocaleDateString('en-IN') : new Date().toLocaleDateString('en-IN')}
                                                 </p>
@@ -1240,11 +1386,9 @@ export const BillingLedgerView: React.FC = () => {
                                                 <span className="font-display text-sm font-bold text-[#0D0E10]">
                                                     ₹{computeTotal(row).toFixed(2)}
                                                 </span>
-                                                {!isReadOnly && (
-                                                    <button onClick={() => deleteRow(idx)} className="text-red-500 p-1">
-                                                        <Trash2 className="w-4 h-4" />
-                                                    </button>
-                                                )}
+                                                <button onClick={() => deleteRow(idx)} className="text-red-500 hover:text-red-700 p-1" title="Delete row">
+                                                    <Trash2 className="w-4 h-4" />
+                                                </button>
                                             </div>
                                         </div>
                                         <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
@@ -1265,13 +1409,51 @@ export const BillingLedgerView: React.FC = () => {
                                         </div>
                                         {!isReadOnly && (
                                             <div className="grid grid-cols-2 gap-2 pt-1">
-                                                <input
-                                                    list="billing-op-patients"
-                                                    value={row.patient_name}
-                                                    onChange={(e) => updateCell(idx, 'patient_name', e.target.value)}
-                                                    placeholder="Patient name..."
-                                                    className="col-span-2 bg-white rounded-xl px-3 py-2 text-xs border border-slate-200"
-                                                />
+                                                {!focusedPatientName && (
+                                                <div className="col-span-2 relative">
+                                                    <input
+                                                        value={row.patient_name}
+                                                        onFocus={() => {
+                                                            setActiveModalPatientRow(idx);
+                                                            setModalPatientSearch(row.patient_name || '');
+                                                        }}
+                                                        onBlur={() => setTimeout(() => setActiveModalPatientRow((cur) => (cur === idx ? null : cur)), 180)}
+                                                        onChange={(e) => {
+                                                            setActiveModalPatientRow(idx);
+                                                            setModalPatientSearch(e.target.value);
+                                                            updateCell(idx, 'patient_name', e.target.value);
+                                                        }}
+                                                        placeholder="Search name, phone, UHID, area..."
+                                                        className="w-full bg-white rounded-xl px-3 py-2 text-xs border border-slate-200"
+                                                    />
+                                                    {activeModalPatientRow === idx && opPatients.length > 0 && (
+                                                        <div className="absolute left-0 right-0 top-full mt-1 max-h-48 overflow-auto bg-white border border-slate-200 rounded-xl shadow-xl z-40 divide-y divide-slate-100">
+                                                            {opPatients.slice(0, 20).map((p) => (
+                                                                <button
+                                                                    key={p.id}
+                                                                    type="button"
+                                                                    onMouseDown={() => {
+                                                                        setFocusedPatientName(p.name);
+                                                                        setFocusedPatientInfo(p);
+                                                                        setRows((prev) => prev.map((r, i) => (i === idx || !r.id) ? { ...r, patient_id: p.id, patient_name: p.name } : r));
+                                                                        setActiveModalPatientRow(null);
+                                                                        setModalPatientSearch('');
+                                                                    }}
+                                                                    className="w-full text-left px-3 py-2 hover:bg-slate-50 text-xs"
+                                                                >
+                                                                    <div className="font-semibold text-slate-900 flex items-center justify-between gap-2">
+                                                                        <span className="truncate">{p.name}</span>
+                                                                        {p.branch_code && <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-600">{p.branch_code}</span>}
+                                                                    </div>
+                                                                    <div className="text-[11px] text-slate-500 truncate">
+                                                                        {[p.mobile, p.uhid, p.gender && p.age ? `${p.gender}/${p.age}` : (p.gender || p.age), p.area || p.city].filter(Boolean).join(' • ')}
+                                                                    </div>
+                                                                </button>
+                                                            ))}
+                                                        </div>
+                                                    )}
+                                                </div>
+                                                )}
                                                 <input
                                                     list="billing-service-catalog"
                                                     value={row.service_name}
@@ -1324,7 +1506,6 @@ export const BillingLedgerView: React.FC = () => {
                                     <tr>
                                         <th className="w-8 p-2 border-r border-slate-200 text-center">#</th>
                                         <th className="p-2 border-r border-slate-200 text-left w-28">Date</th>
-                                        <th className="p-2 border-r border-slate-200 text-left min-w-[160px]">Patient</th>
                                         <th className="p-2 border-r border-slate-200 text-left min-w-[190px]">Service / Item</th>
                                         <th className="p-2 border-r border-slate-200 text-left w-36">Category</th>
                                         <th className="p-2 border-r border-slate-200 text-right w-24">Price</th>
@@ -1357,19 +1538,6 @@ export const BillingLedgerView: React.FC = () => {
                                                 </td>
                                                 <td className="px-2 py-1.5 border-r border-slate-200 text-slate-500 whitespace-nowrap">
                                                     {row.bill_date ? new Date(row.bill_date).toLocaleDateString('en-IN') : new Date().toLocaleDateString('en-IN')}
-                                                </td>
-                                                <td className="p-0 border-r border-slate-200">
-                                                    <input
-                                                        disabled={isReadOnly}
-                                                        list="billing-op-patients"
-                                                        value={row.patient_name}
-                                                        onChange={(e) => {
-                                                            setModalPatientSearch(e.target.value);
-                                                            updateCell(idx, 'patient_name', e.target.value);
-                                                        }}
-                                                        placeholder="Select or type patient name..."
-                                                        className="w-full px-2 py-1.5 bg-transparent focus:outline-none focus:bg-white focus:ring-1 focus:ring-blue-500 disabled:text-slate-600 disabled:cursor-not-allowed"
-                                                    />
                                                 </td>
                                                 <td className="p-0 border-r border-slate-200">
                                                     <select
@@ -1474,11 +1642,9 @@ export const BillingLedgerView: React.FC = () => {
                                                     </select>
                                                 </td>
                                                 <td className="p-1 text-center">
-                                                    {!isReadOnly && (
-                                                        <button onClick={() => deleteRow(idx)} className="text-slate-400 hover:text-red-600 p-1">
-                                                            <Trash2 className="w-3.5 h-3.5" />
-                                                        </button>
-                                                    )}
+                                                    <button onClick={() => deleteRow(idx)} className="text-slate-400 hover:text-red-600 p-1" title="Delete row">
+                                                        <Trash2 className="w-3.5 h-3.5" />
+                                                    </button>
                                                 </td>
                                             </tr>
                                         );
