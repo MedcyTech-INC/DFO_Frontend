@@ -60,21 +60,21 @@ export const ImportPreviewModal: React.FC<ImportPreviewModalProps> = ({
         }));
     };
 
-    const handleDownloadRejected = () => {
-        if (!reviewRows.length) return;
+    const exportRowsAsXlsx = (rowsToExport: any[], statusLabel: string, filePrefix: string) => {
+        if (!rowsToExport.length) return;
         const headerAoA = originalHeaderAoA.map((row, rIdx) => {
             const padded = [...row];
             while (padded.length < originalColCount) padded.push('');
-            if (rIdx === 0) padded.push('Rejection Reason');
+            if (rIdx === 0) padded.push(statusLabel);
             else padded.push('');
             return padded;
         });
 
-        const dataAoA = reviewRows.map((r) => {
+        const dataAoA = rowsToExport.map((r) => {
             const base = Array.isArray(r.rawAoA) ? [...r.rawAoA] : [];
             while (base.length < originalColCount) base.push('');
             const trimmed = base.slice(0, originalColCount);
-            trimmed.push(r.reason || (r.status === 'yellow' ? 'Needs review' : 'Rejected'));
+            trimmed.push(r.reason || (r.status === 'green' ? 'Ready (Green)' : r.status === 'yellow' ? 'Needs review' : 'Rejected'));
             return trimmed;
         });
 
@@ -83,10 +83,17 @@ export const ImportPreviewModal: React.FC<ImportPreviewModalProps> = ({
             ws['!merges'] = originalMerges;
         }
         const wb = XLSX.utils.book_new();
-        XLSX.utils.book_append_sheet(wb, ws, mode === 'billing' ? 'Rejected Billing' : 'Rejected Patients');
+        XLSX.utils.book_append_sheet(wb, ws, mode === 'billing' ? 'Billing Rows' : 'Patient Rows');
         const ts = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
-        const outName = mode === 'billing' ? `rejected_billing_rows_${ts}.xlsx` : `rejected_patient_rows_${ts}.xlsx`;
-        XLSX.writeFile(wb, outName);
+        XLSX.writeFile(wb, `${filePrefix}_${ts}.xlsx`);
+    };
+
+    const handleDownloadRejected = () => {
+        exportRowsAsXlsx(reviewRows, 'Rejection Reason', mode === 'billing' ? 'rejected_billing_rows' : 'rejected_patient_rows');
+    };
+
+    const handleDownloadGreen = () => {
+        exportRowsAsXlsx(greenRows, 'Status', mode === 'billing' ? 'green_billing_rows' : 'green_patient_rows');
     };
 
     const handleRecheckClick = async () => {
@@ -106,7 +113,7 @@ export const ImportPreviewModal: React.FC<ImportPreviewModalProps> = ({
         await onRecheckResolved(payload);
     };
 
-    const displayedRows = activeTab === 'review' ? reviewRows.slice(0, 300) : greenRows.slice(0, 200);
+    const displayedRows = activeTab === 'review' ? reviewRows : greenRows.slice(0, 200);
 
     return (
         <div className="fixed inset-0 z-50 bg-black/45 backdrop-blur-[2px] flex items-center justify-center p-4">
@@ -145,17 +152,27 @@ export const ImportPreviewModal: React.FC<ImportPreviewModalProps> = ({
 
                     <div className="flex flex-wrap items-center gap-2">
                         {greenRows.length > 0 && (
-                            <button
-                                type="button"
-                                disabled={isCommitting}
-                                onClick={onImportAllGreen}
-                                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-semibold bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-50"
-                            >
-                                <CheckCircle2 className="w-3.5 h-3.5" />
-                                {isCommitting && commitProgress
-                                    ? `Importing (${commitProgress.done}/${commitProgress.total})...`
-                                    : `Import All Green (${greenRows.length.toLocaleString()})`}
-                            </button>
+                            <>
+                                <button
+                                    type="button"
+                                    disabled={isCommitting}
+                                    onClick={onImportAllGreen}
+                                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-semibold bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-50"
+                                >
+                                    <CheckCircle2 className="w-3.5 h-3.5" />
+                                    {isCommitting && commitProgress
+                                        ? `Importing (${commitProgress.done}/${commitProgress.total})...`
+                                        : `Import All Green (${greenRows.length.toLocaleString()})`}
+                                </button>
+                                <button
+                                    type="button"
+                                    disabled={isCommitting}
+                                    onClick={handleDownloadGreen}
+                                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full text-xs font-semibold border border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100 disabled:opacity-50"
+                                >
+                                    <Download className="w-3.5 h-3.5" /> Download Green ({greenRows.length.toLocaleString()})
+                                </button>
+                            </>
                         )}
                         {reviewRows.length > 0 && (
                             <>
@@ -314,9 +331,6 @@ export const ImportPreviewModal: React.FC<ImportPreviewModalProps> = ({
                                 })}
                             </tbody>
                         </table>
-                    )}
-                    {activeTab === 'review' && reviewRows.length > 300 && (
-                        <p className="text-[11px] text-slate-400 mt-3">Showing first 300 of {reviewRows.length.toLocaleString()} review rows. Use Download Rejected (.xlsx) to edit all offline.</p>
                     )}
                     {activeTab === 'green' && greenRows.length > 200 && (
                         <p className="text-[11px] text-slate-400 mt-3">Showing first 200 of {greenRows.length.toLocaleString()} Green rows.</p>
