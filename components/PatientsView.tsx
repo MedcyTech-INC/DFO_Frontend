@@ -42,6 +42,7 @@ export const PatientsView: React.FC<PatientsViewProps> = ({ onNavigateToLeads, u
         originalColCount: number;
     } | null>(null);
     const [isPreviewCommitting, setIsPreviewCommitting] = useState(false);
+    const [isParsingImport, setIsParsingImport] = useState(false);
     const [previewProgress, setPreviewProgress] = useState<{ done: number; total: number } | null>(null);
     const location = useLocation();
     const [searchTerm, setSearchTerm] = useState('');
@@ -167,57 +168,91 @@ export const PatientsView: React.FC<PatientsViewProps> = ({ onNavigateToLeads, u
         return () => clearTimeout(timeoutId);
     }, [currentPage, searchTerm, filterStatus, filterGender, filterMonth, allBranches]);
 
-    // --- Export Patients to CSV ---
-    const handleExportCSV = () => {
-        if (filteredPatients.length === 0) {
-            toast('No patients to export.');
-            return;
+    // --- Export Patients to CSV (All Patients, not just current page) ---
+    const handleExportCSV = async () => {
+        const toastId = toast.loading('Fetching all patients for export...');
+        try {
+            const allRows: any[] = [];
+            let page = 1;
+            const limit = 200;
+            while (true) {
+                const res = await api.getPatients({
+                    page,
+                    limit,
+                    scope: canViewAllBranches ? 'org' : undefined,
+                });
+                const batch = res?.data || [];
+                allRows.push(...batch);
+                const total = res?.pagination?.total ?? allRows.length;
+                if (batch.length === 0 || allRows.length >= total) break;
+                page += 1;
+            }
+            if (allRows.length === 0) {
+                toast.dismiss(toastId);
+                toast('No patients to export.');
+                return;
+            }
+
+            const headers = [
+                'OP Desk UHID',
+                'Branch',
+                'PatientId',
+                'Name',
+                'Gender',
+                'Age',
+                'Surrogate',
+                'Nationality',
+                'Phone',
+                'Treatment Doctor',
+                'Email',
+                'Education',
+                'Referred Type',
+                'Referred Details',
+                'Marketing Person',
+                'Reason Of Visit',
+                'Area',
+                'Reg.At',
+                'Reg.By',
+                'Status',
+            ];
+
+            const sheetRows = allRows.map((p) => {
+                const extra = p.extra_details || p.extraDetails || {};
+                const uhid = p.uhid || '';
+                const branchFromUhid = uhid.includes('-') ? uhid.split('-')[0] : '';
+                return [
+                    uhid,
+                    p.branchCode || p.branch_code || branchFromUhid || '',
+                    extra.external_patient_id || p.externalPatientId || '',
+                    p.name || '',
+                    p.gender || '',
+                    p.age ?? '',
+                    extra.surrogate || '',
+                    extra.nationality || '',
+                    p.mobile || p.phone || '',
+                    extra.treatment_doctor || '',
+                    p.email || extra.email || '',
+                    extra.education || '',
+                    extra.referred_type || '',
+                    extra.referred_details || '',
+                    extra.marketing_person || '',
+                    extra.reason_of_visit || '',
+                    p.area || extra.area || '',
+                    p.registrationDate || p.registration_date || extra.reg_date || '',
+                    extra.reg_by || '',
+                    p.status || 'Active',
+                ];
+            });
+
+            const ws = XLSX.utils.aoa_to_sheet([headers, ...sheetRows]);
+            const wb = XLSX.utils.book_new();
+            XLSX.utils.book_append_sheet(wb, ws, 'Patients');
+            const dateStr = new Date().toISOString().split('T')[0];
+            XLSX.writeFile(wb, `JanmaSethu_Patients_${dateStr}.xlsx`);
+            toast.success(`Exported ${allRows.length.toLocaleString()} patients`, { id: toastId });
+        } catch (err: any) {
+            toast.error(err?.message || 'Failed to export patients', { id: toastId });
         }
-
-        const headers = [
-            'UHID', 'Name', 'Gender', 'Mobile', 'Email', 'DOB', 'Age',
-            'Marital Status', 'Blood Group', 'Aadhar', 'House', 'Street',
-            'Area', 'City', 'District', 'State', 'Postal Code', 'Reg. Date', 'Status'
-        ];
-
-        const csvRows = [
-            headers.join(','),
-            ...filteredPatients.map(p => [
-                `"${p.uhid || ''}"`,
-                `"${p.name || ''}"`,
-                `"${p.gender || ''}"`,
-                `"${p.mobile || ''}"`,
-                `"${p.email || ''}"`,
-                `"${p.dob || ''}"`,
-                `"${p.age || ''}"`,
-                `"${p.maritalStatus || p.marital_status || ''}"`,
-                `"${p.bloodGroup || p.blood_group || ''}"`,
-                `"${p.aadhar || ''}"`,
-                `"${p.house || ''}"`,
-                `"${p.street || ''}"`,
-                `"${p.area || ''}"`,
-                `"${p.city || ''}"`,
-                `"${p.district || ''}"`,
-                `"${p.state || ''}"`,
-                `"${p.postalCode || p.postal_code || ''}"`,
-                `"${p.registrationDate || p.registration_date || ''}"`,
-                `"${p.status || ''}"`
-            ].join(','))
-        ];
-
-        const csvString = csvRows.join('\n');
-        const blob = new Blob([csvString], { type: 'text/csv' });
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-
-        const dateStr = new Date().toISOString().split('T')[0];
-        a.download = `JanmaSethu_Patients_${dateStr}.csv`;
-
-        document.body.appendChild(a);
-        a.click();
-        document.body.removeChild(a);
-        URL.revokeObjectURL(url);
     };
 
     // --- Import Patients from CSV ---
@@ -286,10 +321,13 @@ export const PatientsView: React.FC<PatientsViewProps> = ({ onNavigateToLeads, u
         const file = event.target.files?.[0];
         if (!file) return;
 
+        setIsParsingImport(true);
+        await new Promise((r) => setTimeout(r, 30));
         try {
             const buf = await file.arrayBuffer();
             const wb = XLSX.read(buf, { type: 'array' });
             const targetSheetName =
+                wb.SheetNames.find((n) => n.toLowerCase() === 'original data') ||
                 wb.SheetNames.find((n) => n.toLowerCase().includes('billing data') || n.toLowerCase().includes('patient')) ||
                 wb.SheetNames[0];
             const ws = wb.Sheets[targetSheetName];
@@ -343,6 +381,7 @@ export const PatientsView: React.FC<PatientsViewProps> = ({ onNavigateToLeads, u
             setIsImporting(false);
             toast.error(err?.message || 'Failed to parse patient Excel');
         } finally {
+            setIsParsingImport(false);
             if (fileInputRef.current) fileInputRef.current.value = '';
         }
         return;
@@ -574,11 +613,10 @@ export const PatientsView: React.FC<PatientsViewProps> = ({ onNavigateToLeads, u
                                             setCurrentPage(1);
                                             setFilterStatus(pill.value);
                                         }}
-                                        className={`px-4 py-1.5 rounded-full text-xs font-semibold transition-all ${
-                                            isActive
-                                                ? 'bg-slate-900 text-white shadow-xs'
-                                                : 'text-slate-600 hover:bg-slate-100'
-                                        }`}
+                                        className={`px-4 py-1.5 rounded-full text-xs font-semibold transition-all ${isActive
+                                            ? 'bg-slate-900 text-white shadow-xs'
+                                            : 'text-slate-600 hover:bg-slate-100'
+                                            }`}
                                     >
                                         {pill.label}
                                     </button>
@@ -672,15 +710,43 @@ export const PatientsView: React.FC<PatientsViewProps> = ({ onNavigateToLeads, u
                             <Download size={13} className="mr-1.5" /> Export
                         </Button>
                         {isOrgAdmin && (
-                            <Button
-                                variant="outline"
-                                size="sm"
-                                onClick={handleImportClick}
-                                disabled={isImporting}
-                                title="Import Patients (Org Admin Only)"
-                            >
-                                <Upload size={13} className="mr-1.5" /> {isImporting ? 'Checking...' : 'Import'}
-                            </Button>
+                            <>
+                                <Button
+                                    variant="outline"
+                                    size="sm"
+                                    onClick={() => {
+                                        const headers = [
+                                            'Branch',
+                                            'PatientId',
+                                            'Proposed Patient ID',
+                                            'Name',
+                                            'Phone',
+                                            'Gender',
+                                            'Age',
+                                            'Reg.At',
+                                            'Area',
+                                            'Referred Type',
+                                            'Referred Details',
+                                        ];
+                                        const ws = XLSX.utils.aoa_to_sheet([headers]);
+                                        const wb = XLSX.utils.book_new();
+                                        XLSX.utils.book_append_sheet(wb, ws, 'Original Data');
+                                        XLSX.writeFile(wb, 'Patient_Import_Format.xlsx');
+                                    }}
+                                    title="Download Empty Patient Import Format (.xlsx)"
+                                >
+                                    <FileText size={13} className="mr-1.5" /> Format
+                                </Button>
+                                <Button
+                                    variant="outline"
+                                    size="sm"
+                                    onClick={handleImportClick}
+                                    disabled={isImporting}
+                                    title="Import Patients (Org Admin Only)"
+                                >
+                                    <Upload size={13} className="mr-1.5" /> {isImporting ? 'Checking...' : 'Import'}
+                                </Button>
+                            </>
                         )}
                         <Button
                             variant="primary"
@@ -765,11 +831,10 @@ export const PatientsView: React.FC<PatientsViewProps> = ({ onNavigateToLeads, u
                                         <p className="text-xs font-mono text-slate-500 truncate">{patient.uhid}</p>
                                     </div>
                                 </div>
-                                <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border shrink-0 ${
-                                    patient.status === 'Active'
-                                        ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                                        : 'bg-slate-100 text-slate-600 border-slate-200'
-                                }`}>
+                                <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border shrink-0 ${patient.status === 'Active'
+                                    ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                    : 'bg-slate-100 text-slate-600 border-slate-200'
+                                    }`}>
                                     {patient.status}
                                 </span>
                             </div>
@@ -823,11 +888,10 @@ export const PatientsView: React.FC<PatientsViewProps> = ({ onNavigateToLeads, u
                                                         const label = (patient as any).branch_code || b?.branch_code || (patient as any).branch_name || b?.name;
                                                         if (!label) return null;
                                                         return (
-                                                            <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded border ${
-                                                                isOtherBranch
-                                                                    ? 'bg-amber-50 text-amber-800 border-amber-200'
-                                                                    : 'bg-indigo-50 text-indigo-700 border-indigo-200'
-                                                            }`}>
+                                                            <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded border ${isOtherBranch
+                                                                ? 'bg-amber-50 text-amber-800 border-amber-200'
+                                                                : 'bg-indigo-50 text-indigo-700 border-indigo-200'
+                                                                }`}>
                                                                 {label}
                                                             </span>
                                                         );
@@ -846,8 +910,8 @@ export const PatientsView: React.FC<PatientsViewProps> = ({ onNavigateToLeads, u
                                     <td className="px-3.5 py-2.5 text-xs text-slate-500">{patient.registrationDate}</td>
                                     <td className="px-3.5 py-2.5">
                                         <span className={`text-[10px] font-bold px-2 py-0.5 rounded-md border ${patient.status === 'Active' ? 'bg-emerald-50 text-emerald-700 border-emerald-200' :
-                                                patient.status === 'Discharged' ? 'bg-sky-50 text-sky-700 border-sky-200' :
-                                                    'bg-slate-100 text-slate-600 border-slate-200'
+                                            patient.status === 'Discharged' ? 'bg-sky-50 text-sky-700 border-sky-200' :
+                                                'bg-slate-100 text-slate-600 border-slate-200'
                                             }`}>
                                             {patient.status}
                                         </span>
@@ -925,6 +989,17 @@ export const PatientsView: React.FC<PatientsViewProps> = ({ onNavigateToLeads, u
                 onClose={() => setIsBookingModalOpen(false)}
                 onConfirm={handleBookingConfirm}
             />
+            {isParsingImport && (
+                <div className="fixed inset-0 z-[100] bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
+                    <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 px-8 py-6 max-w-sm w-full text-center space-y-3">
+                        <div className="w-10 h-10 border-4 border-indigo-600 border-t-transparent rounded-full animate-spin mx-auto" />
+                        <h4 className="text-base font-bold text-slate-900">Processing Patient Excel...</h4>
+                        <p className="text-xs text-slate-600">
+                            Reading rows and checking for duplicates. Please wait...
+                        </p>
+                    </div>
+                </div>
+            )}
             {patientPreview && (
                 <ImportPreviewModal
                     isOpen={patientPreview.isOpen}
@@ -974,21 +1049,15 @@ export const PatientsView: React.FC<PatientsViewProps> = ({ onNavigateToLeads, u
                             const nowGreen = previewRes.data.green || [];
                             const stillYellow = previewRes.data.yellow || [];
                             const stillRed = previewRes.data.red || [];
-                            let inserted = 0;
-                            if (nowGreen.length > 0) {
-                                const commitRes = await api.commitPatientImport(nowGreen);
-                                inserted = commitRes.data?.inserted || 0;
-                                fetchPatients();
-                            }
-                            toast.success(`Re-checked: ${inserted} imported, ${stillYellow.length + stillRed.length} still need review`);
+                            toast.success(`Re-checked: ${nowGreen.length} moved to Green, ${stillYellow.length + stillRed.length} still need review`);
                             setPatientPreview((prev) =>
                                 prev
                                     ? {
-                                          ...prev,
-                                          greenRows: [],
-                                          yellowRows: stillYellow,
-                                          redRows: stillRed,
-                                      }
+                                        ...prev,
+                                        greenRows: [...prev.greenRows, ...nowGreen],
+                                        yellowRows: stillYellow,
+                                        redRows: stillRed,
+                                    }
                                     : null,
                             );
                         } catch (err: any) {
