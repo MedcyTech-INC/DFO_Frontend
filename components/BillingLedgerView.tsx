@@ -79,6 +79,7 @@ export const BillingLedgerView: React.FC = () => {
         originalMerges?: XLSX.Range[];
     } | null>(null);
     const [isBillingPreviewCommitting, setIsBillingPreviewCommitting] = useState(false);
+    const [isParsingBillingImport, setIsParsingBillingImport] = useState(false);
     const [billingProgress, setBillingProgress] = useState<{ done: number; total: number } | null>(null);
 
     useEffect(() => {
@@ -439,6 +440,8 @@ export const BillingLedgerView: React.FC = () => {
     const handleImportFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
         const file = e.target.files?.[0];
         if (!file) return;
+        setIsParsingBillingImport(true);
+        await new Promise((r) => setTimeout(r, 30));
         try {
             const buf = await file.arrayBuffer();
             const wb = XLSX.read(buf, { type: 'array' });
@@ -460,6 +463,7 @@ export const BillingLedgerView: React.FC = () => {
             const isMatrixFormat = row1.some((c) => c.toLowerCase() === 'cash') && row1.some((c) => c.toLowerCase() === 'upi');
             if (isMatrixFormat) {
                 const rejectionColIdx = row0.findIndex((h) => h.toLowerCase() === 'rejection reason');
+                const uhidColIdx = row0.findIndex((h) => ['uhid', 'op desk uhid', 'opdesk uhid', 'op desk id'].includes(h.toLowerCase()));
                 const originalColCount = rejectionColIdx >= 0 ? rejectionColIdx : Math.max(row0.length, row1.length);
 
                 // Resolve category name for each column from row0 (carry forward merged header)
@@ -492,12 +496,14 @@ export const BillingLedgerView: React.FC = () => {
                     const name = String(trimmed[1] ?? '').trim();
                     const appDateRaw = trimmed[2];
                     const companyName = String(trimmed[3] ?? '').trim();
+                    const uhid = uhidColIdx >= 0 ? String(trimmed[uhidColIdx] ?? '').trim() : '';
                     // Skip totals row where both Patient Id and Name are blank
                     if (!patientId && !name) continue;
 
                     const items: { category: string; payment_mode: string; amount: number }[] = [];
                     const remarkParts: string[] = [];
                     for (let c = 4; c < originalColCount; c++) {
+                        if (c === uhidColIdx) continue;
                         const modeLabel = row1[c];
                         const cellVal = trimmed[c];
                         if (['cash', 'card', 'bank', 'upi'].includes(modeLabel.toLowerCase())) {
@@ -513,6 +519,7 @@ export const BillingLedgerView: React.FC = () => {
                     parsedRows.push({
                         rowIndex: r + 1,
                         patientId,
+                        ...(uhid ? { uhid } : {}),
                         name,
                         appDate: parseExcelSerialToIso(appDateRaw),
                         companyName,
@@ -577,6 +584,7 @@ export const BillingLedgerView: React.FC = () => {
         } catch (err: any) {
             toast.error(err?.message || 'Failed to parse Excel/CSV file');
         } finally {
+            setIsParsingBillingImport(false);
             e.target.value = '';
         }
     };
@@ -880,13 +888,45 @@ export const BillingLedgerView: React.FC = () => {
                         </button>
                     )}
                     {isOrgAdmin && (
-                        <button
-                            type="button"
-                            onClick={() => importInputRef.current?.click()}
-                            className="inline-flex items-center gap-1.5 text-xs font-medium px-3 py-2 rounded-full border border-slate-200 bg-white hover:bg-slate-50"
-                        >
-                            <Upload className="w-3.5 h-3.5" /> Import
-                        </button>
+                        <>
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    const row0 = [
+                                        'Patient Id', 'Name', 'App Date', 'Company Name', 'OP Desk UHID',
+                                        'OP', '', '', '',
+                                        'Scan', '', '', '',
+                                        'Lab', '', '', '',
+                                    ];
+                                    const row1 = [
+                                        '', '', '', '', '',
+                                        'Cash', 'Card', 'Bank', 'UPI',
+                                        'Cash', 'Card', 'Bank', 'UPI',
+                                        'Cash', 'Card', 'Bank', 'UPI',
+                                    ];
+                                    const ws = XLSX.utils.aoa_to_sheet([row0, row1]);
+                                    ws['!merges'] = [
+                                        { s: { r: 0, c: 5 }, e: { r: 0, c: 8 } },
+                                        { s: { r: 0, c: 9 }, e: { r: 0, c: 12 } },
+                                        { s: { r: 0, c: 13 }, e: { r: 0, c: 16 } },
+                                    ];
+                                    const wb = XLSX.utils.book_new();
+                                    XLSX.utils.book_append_sheet(wb, ws, 'Billing Data');
+                                    XLSX.writeFile(wb, 'Billing_Import_Format.xlsx');
+                                }}
+                                title="Download Empty Billing Import Format (.xlsx)"
+                                className="inline-flex items-center gap-1.5 text-xs font-medium px-3 py-2 rounded-full border border-slate-200 bg-white hover:bg-slate-50"
+                            >
+                                <Download className="w-3.5 h-3.5" /> Format
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => importInputRef.current?.click()}
+                                className="inline-flex items-center gap-1.5 text-xs font-medium px-3 py-2 rounded-full border border-slate-200 bg-white hover:bg-slate-50"
+                            >
+                                <Upload className="w-3.5 h-3.5" /> Import
+                            </button>
+                        </>
                     )}
                     <button
                         type="button"
@@ -1720,6 +1760,17 @@ export const BillingLedgerView: React.FC = () => {
                     });
                 }}
             />
+            {isParsingBillingImport && (
+                <div className="fixed inset-0 z-[100] bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
+                    <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 px-8 py-6 max-w-sm w-full text-center space-y-3">
+                        <div className="w-10 h-10 border-4 border-indigo-600 border-t-transparent rounded-full animate-spin mx-auto" />
+                        <h4 className="text-base font-bold text-slate-900">Processing Billing Excel...</h4>
+                        <p className="text-xs text-slate-600">
+                            Reading rows, matching patient UHIDs, and validating dates. Please wait...
+                        </p>
+                    </div>
+                </div>
+            )}
             {billingPreview && (
                 <ImportPreviewModal
                     isOpen={billingPreview.isOpen}
@@ -1778,21 +1829,12 @@ export const BillingLedgerView: React.FC = () => {
                             const nowGreen = previewRes.data.green || [];
                             const stillYellow = previewRes.data.yellow || [];
                             const stillRed = previewRes.data.red || [];
-                            let insertedBills = 0;
-                            if (nowGreen.length > 0) {
-                                const commitRes = await billingApi.commitBillingImport({
-                                    rows: nowGreen,
-                                    branchMode: 'patient_home_branch',
-                                });
-                                insertedBills = commitRes.data?.insertedBills || 0;
-                                loadLedger();
-                            }
-                            toast.success(`Re-checked: ${insertedBills} bills imported, ${stillYellow.length + stillRed.length} still need review`);
+                            toast.success(`Re-checked: ${nowGreen.length} moved to Green, ${stillYellow.length + stillRed.length} still need review`);
                             setBillingPreview((prev) =>
                                 prev
                                     ? {
                                         ...prev,
-                                        greenRows: [],
+                                        greenRows: [...prev.greenRows, ...nowGreen],
                                         yellowRows: stillYellow,
                                         redRows: stillRed,
                                     }

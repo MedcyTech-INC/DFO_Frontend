@@ -54,10 +54,31 @@ export const ImportPreviewModal: React.FC<ImportPreviewModalProps> = ({
     if (!isOpen) return null;
 
     const updateEdit = (rowIndex: number, patch: Partial<{ selectedPatientId?: string; confirmedYellow?: boolean; patientId?: string; name?: string; appDate?: string; phone?: string }>) => {
-        setEdits((prev) => ({
-            ...prev,
-            [rowIndex]: { ...(prev[rowIndex] || {}), ...patch },
-        }));
+        setEdits((prev) => {
+            const next = {
+                ...prev,
+                [rowIndex]: { ...(prev[rowIndex] || {}), ...patch },
+            };
+            // Auto-apply Confirm match / Pick matching patient to all other Yellow rows with the same ID + Name
+            if (patch.confirmedYellow !== undefined || patch.selectedPatientId !== undefined) {
+                const sourceRow = yellowRows.find((r) => r.rowIndex === rowIndex);
+                if (sourceRow) {
+                    const srcKey = `${String(sourceRow.matchedPatient?.uhid || sourceRow.uhid || sourceRow.patientId || '').trim().toUpperCase()}|${String(sourceRow.name || '').trim().toUpperCase()}`;
+                    for (const r of yellowRows) {
+                        if (r.rowIndex === rowIndex) continue;
+                        const rKey = `${String(r.matchedPatient?.uhid || r.uhid || r.patientId || '').trim().toUpperCase()}|${String(r.name || '').trim().toUpperCase()}`;
+                        if (rKey === srcKey) {
+                            next[r.rowIndex] = {
+                                ...(next[r.rowIndex] || {}),
+                                ...(patch.confirmedYellow !== undefined ? { confirmedYellow: patch.confirmedYellow } : {}),
+                                ...(patch.selectedPatientId !== undefined ? { selectedPatientId: patch.selectedPatientId } : {}),
+                            };
+                        }
+                    }
+                }
+            }
+            return next;
+        });
     };
 
     const exportRowsAsXlsx = (rowsToExport: any[], statusLabel: string, filePrefix: string) => {
@@ -117,6 +138,24 @@ export const ImportPreviewModal: React.FC<ImportPreviewModalProps> = ({
 
     return (
         <div className="fixed inset-0 z-50 bg-black/45 backdrop-blur-[2px] flex items-center justify-center p-4">
+            {isCommitting && (
+                <div className="fixed inset-0 z-[110] bg-slate-900/55 backdrop-blur-[2px] flex items-center justify-center p-4">
+                    <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 px-8 py-6 max-w-sm w-full text-center space-y-3">
+                        <div className="w-10 h-10 border-4 border-emerald-500 border-t-transparent rounded-full animate-spin mx-auto" />
+                        <h4 className="text-base font-bold text-slate-900">
+                            {mode === 'billing' ? 'Importing Billing Rows...' : 'Importing Patient Rows...'}
+                        </h4>
+                        <p className="text-xs text-slate-600">
+                            {commitProgress
+                                ? `Processed ${commitProgress.done.toLocaleString()} of ${commitProgress.total.toLocaleString()} rows`
+                                : 'Please wait while records are being saved to the database.'}
+                        </p>
+                        <p className="text-[11px] font-medium text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-1.5">
+                            Do not close this window or trigger other actions until import completes.
+                        </p>
+                    </div>
+                </div>
+            )}
             <div className="bg-white rounded-3xl shadow-2xl border border-slate-200 w-full max-w-6xl max-h-[90vh] flex flex-col overflow-hidden">
                 {/* Header */}
                 <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between gap-4">
@@ -182,7 +221,7 @@ export const ImportPreviewModal: React.FC<ImportPreviewModalProps> = ({
                                     onClick={handleRecheckClick}
                                     className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-semibold bg-neutral-900 text-white hover:bg-neutral-800 disabled:opacity-50"
                                 >
-                                    <RefreshCw className="w-3.5 h-3.5" /> Re-check & Import Resolved
+                                    <RefreshCw className="w-3.5 h-3.5" /> Re-check Resolved
                                 </button>
                                 <button
                                     type="button"
@@ -234,6 +273,7 @@ export const ImportPreviewModal: React.FC<ImportPreviewModalProps> = ({
                                     <th className="py-2 pr-3">Row</th>
                                     <th className="py-2 pr-3">Status</th>
                                     <th className="py-2 pr-3">Patient Id</th>
+                                    {mode === 'billing' && <th className="py-2 pr-3">OP Desk UHID</th>}
                                     <th className="py-2 pr-3">Name</th>
                                     <th className="py-2 pr-3">{mode === 'billing' ? 'App. Date' : 'Phone / Reg.At'}</th>
                                     <th className="py-2 pr-3">Reason / Flag</th>
@@ -271,6 +311,11 @@ export const ImportPreviewModal: React.FC<ImportPreviewModalProps> = ({
                                                     <span className="font-mono">{r.patientId || '—'}</span>
                                                 )}
                                             </td>
+                                            {mode === 'billing' && (
+                                                <td className="py-2.5 pr-3 font-mono text-slate-700">
+                                                    {r.matchedPatient?.uhid || r.uhid || '—'}
+                                                </td>
+                                            )}
                                             <td className="py-2.5 pr-3">
                                                 {activeTab === 'review' ? (
                                                     <input
