@@ -184,11 +184,13 @@ export const ConditionsWidget = ({ conditions }: { conditions: any[] }) => {
 
 export const TreatmentsWidget = ({
     treatments,
+    completedTreatments = [],
     patientId,
     canEdit = false,
     onTreatmentUpdated
 }: {
     treatments: any[];
+    completedTreatments?: any[];
     patientId?: string;
     canEdit?: boolean;
     onTreatmentUpdated?: () => void;
@@ -197,6 +199,9 @@ export const TreatmentsWidget = ({
 
     const realTreatments = (treatments || []).filter(
         (t) => t && t.treatment_name !== 'No Active Treatments'
+    );
+    const realCompleted = (completedTreatments || []).filter(
+        (t) => t && (t.name || t.treatment_name)
     );
 
     const executeComplete = async (treatment: any, cascadeChildren = false) => {
@@ -278,54 +283,117 @@ export const TreatmentsWidget = ({
         }
     };
 
-    return (
-        <div className="bg-white p-3.5 rounded-lg border border-brand-border shadow-2xs flex flex-col">
-            <h4 className="text-xs font-bold text-brand-textPrimary mb-2.5 flex items-center gap-1.5">
-                <Pill size={14} className="text-brand-primary" /> Ongoing Treatments &amp; Meds
-            </h4>
+    const formatCompletedDate = (iso?: string) => {
+        if (!iso) return null;
+        const d = new Date(iso);
+        if (isNaN(d.getTime())) return null;
+        return d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
+    };
 
-            {realTreatments.length === 0 ? (
-                <div className="p-3 bg-slate-50 border border-slate-200 rounded-md text-xs text-slate-500">
-                    No active ongoing treatments
+    return (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            {/* Ongoing Treatments */}
+            <div className="bg-white p-3.5 rounded-lg border border-brand-border shadow-2xs flex flex-col">
+                <div className="flex items-center justify-between mb-2.5">
+                    <h4 className="text-xs font-bold text-brand-textPrimary flex items-center gap-1.5">
+                        <Pill size={14} className="text-brand-primary" /> Ongoing Treatments &amp; Meds
+                    </h4>
+                    <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-sky-50 text-sky-700 border border-sky-200">
+                        {realTreatments.length}
+                    </span>
                 </div>
-            ) : (
-                <div className="space-y-1.5 max-h-[200px] overflow-y-auto custom-scrollbar">
-                    {realTreatments.map((t, idx) => (
-                        <div key={t.id || idx} className="p-2 bg-slate-50 rounded-md border border-slate-200 text-xs flex items-center justify-between gap-2">
-                            <div className="min-w-0">
-                                <div className="flex items-center gap-1.5 flex-wrap">
-                                    <p className="font-semibold text-slate-800 truncate">{t.name || t.treatment_name}</p>
-                                    {t.status && (
-                                        <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-sky-50 text-sky-700 border border-sky-200">
-                                            {t.status}
-                                        </span>
-                                    )}
-                                    {t.parent_treatment_id && (
-                                        <span className="text-[10px] font-medium px-1.5 py-0.5 rounded bg-slate-100 text-slate-500 border border-slate-200">
-                                            Sub-treatment
-                                        </span>
+
+                {realTreatments.length === 0 ? (
+                    <div className="p-3 bg-slate-50 border border-slate-200 rounded-md text-xs text-slate-500">
+                        No active ongoing treatments
+                    </div>
+                ) : (
+                    <div className="space-y-1.5 max-h-[220px] overflow-y-auto custom-scrollbar">
+                        {realTreatments.map((t, idx) => (
+                            <div key={t.id || idx} className="p-2 bg-slate-50 rounded-md border border-slate-200 text-xs flex items-center justify-between gap-2">
+                                <div className="min-w-0">
+                                    <div className="flex items-center gap-1.5 flex-wrap">
+                                        <p className="font-semibold text-slate-800 truncate">{t.name || t.treatment_name}</p>
+                                        {t.status && (
+                                            <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-sky-50 text-sky-700 border border-sky-200">
+                                                {t.status}
+                                            </span>
+                                        )}
+                                        {t.parent_treatment_id && (
+                                            <span className="text-[10px] font-medium px-1.5 py-0.5 rounded bg-slate-100 text-slate-500 border border-slate-200">
+                                                Sub-treatment
+                                            </span>
+                                        )}
+                                    </div>
+                                    {(t.dosage || t.description) && (
+                                        <p className="text-[11px] text-slate-500 mt-0.5 truncate">{t.dosage || t.description}</p>
                                     )}
                                 </div>
-                                {(t.dosage || t.description) && (
-                                    <p className="text-[11px] text-slate-500 mt-0.5 truncate">{t.dosage || t.description}</p>
+                                {canEdit && patientId && t.id && (
+                                    <button
+                                        type="button"
+                                        disabled={updatingId === t.id}
+                                        onClick={() => executeComplete(t, false)}
+                                        className="px-2 py-1 text-[11px] font-bold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-md flex items-center gap-1 shrink-0 disabled:opacity-50 transition-colors cursor-pointer"
+                                        title="Mark treatment as completed"
+                                    >
+                                        <CheckCircle2 size={12} />
+                                        <span>{updatingId === t.id ? 'Saving...' : 'Complete'}</span>
+                                    </button>
                                 )}
                             </div>
-                            {canEdit && patientId && t.id && (
-                                <button
-                                    type="button"
-                                    disabled={updatingId === t.id}
-                                    onClick={() => executeComplete(t, false)}
-                                    className="px-2 py-1 text-[11px] font-bold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-md flex items-center gap-1 shrink-0 disabled:opacity-50 transition-colors cursor-pointer"
-                                    title="Mark treatment as completed"
-                                >
-                                    <CheckCircle2 size={12} />
-                                    <span>{updatingId === t.id ? 'Saving...' : 'Complete'}</span>
-                                </button>
-                            )}
-                        </div>
-                    ))}
+                        ))}
+                    </div>
+                )}
+            </div>
+
+            {/* Completed Treatments */}
+            <div className="bg-white p-3.5 rounded-lg border border-brand-border shadow-2xs flex flex-col">
+                <div className="flex items-center justify-between mb-2.5">
+                    <h4 className="text-xs font-bold text-brand-textPrimary flex items-center gap-1.5">
+                        <CheckCircle2 size={14} className="text-emerald-600" /> Completed Treatments
+                    </h4>
+                    <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200">
+                        {realCompleted.length}
+                    </span>
                 </div>
-            )}
+
+                {realCompleted.length === 0 ? (
+                    <div className="p-3 bg-slate-50 border border-slate-200 rounded-md text-xs text-slate-500">
+                        No completed treatments yet
+                    </div>
+                ) : (
+                    <div className="space-y-1.5 max-h-[220px] overflow-y-auto custom-scrollbar">
+                        {realCompleted.map((t, idx) => {
+                            const completedDate = formatCompletedDate(t.updated_at || t.created_at);
+                            return (
+                                <div key={t.id || idx} className="p-2 bg-emerald-50/40 rounded-md border border-emerald-200/70 text-xs flex items-center justify-between gap-2">
+                                    <div className="min-w-0">
+                                        <div className="flex items-center gap-1.5 flex-wrap">
+                                            <p className="font-semibold text-slate-800 truncate">{t.name || t.treatment_name}</p>
+                                            <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 border border-emerald-200">
+                                                COMPLETED
+                                            </span>
+                                            {t.parent_treatment_id && (
+                                                <span className="text-[10px] font-medium px-1.5 py-0.5 rounded bg-white text-slate-500 border border-slate-200">
+                                                    Sub-treatment
+                                                </span>
+                                            )}
+                                        </div>
+                                        {(t.dosage || t.description || completedDate) && (
+                                            <p className="text-[11px] text-slate-500 mt-0.5 truncate">
+                                                {[t.dosage || t.description, completedDate ? `Completed ${completedDate}` : null]
+                                                    .filter(Boolean)
+                                                    .join(' • ')}
+                                            </p>
+                                        )}
+                                    </div>
+                                </div>
+                            );
+                        })}
+                    </div>
+                )}
+            </div>
         </div>
     );
 };

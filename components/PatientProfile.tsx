@@ -970,6 +970,7 @@ export const PatientProfile: React.FC<PatientProfileProps> = ({ patient: initial
                                                                 )}
                                                                 <TreatmentsWidget
                                                                     treatments={dashboardData?.ongoingTreatments}
+                                                                    completedTreatments={dashboardData?.completedTreatments}
                                                                     patientId={patient.id}
                                                                     canEdit={canEditTreatments}
                                                                     onTreatmentUpdated={fetchDashboardMetrics}
