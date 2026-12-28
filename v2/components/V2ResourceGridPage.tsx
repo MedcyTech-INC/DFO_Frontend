@@ -55,6 +55,12 @@ export const V2ResourceGridPage: React.FC<V2ResourceGridPageProps> = ({
         onAfterChange?.();
     };
 
+    const handleUpdateRow = async (rowId: string, patch: Record<string, any>) => {
+        const res = await apiV2.update(resource, rowId, patch);
+        setRows((prev) => prev.map((r) => (r.id === rowId ? { ...r, ...res.data } : r)));
+        onAfterChange?.();
+    };
+
     const handleCreateRow = async (newRow: Record<string, any>) => {
         const res = await apiV2.create(resource, newRow);
         setRows((prev) => [res.data, ...prev]);
@@ -87,6 +93,7 @@ export const V2ResourceGridPage: React.FC<V2ResourceGridPageProps> = ({
             onSearchChange={setSearch}
             onRefresh={() => loadRows(search)}
             onUpdateCell={handleUpdateCell}
+            onUpdateRow={handleUpdateRow}
             onCreateRow={handleCreateRow}
             onDeleteRow={handleDeleteRow}
             onImportRows={handleImportRows}

@@ -1,17 +1,33 @@
 import React, { useRef, useState } from 'react';
 import * as XLSX from 'xlsx';
 import toast from 'react-hot-toast';
-import { Download, Plus, RefreshCw, Search, Trash2, Upload } from 'lucide-react';
+import { ChevronDown, ChevronRight, Download, Plus, RefreshCw, Search, Trash2, Upload } from 'lucide-react';
+import { SearchSelectInput, SearchSelectOption } from './SearchSelectInput';
+
+export interface GridSelectOption {
+    value: string;
+    label: string;
+    meta?: any;
+}
 
 export interface GridColumn {
     key: string;
     label: string;
     type?: 'text' | 'number' | 'date' | 'select' | 'boolean';
     options?: string[];
+    selectOptions?: GridSelectOption[];
+    emptyOptionLabel?: string;
+    onSelectOption?: (value: string, option: GridSelectOption | undefined) => Record<string, any>;
     readOnly?: boolean;
     width?: string;
     placeholder?: string;
     datalistId?: string;
+    searchSelect?: {
+        fetchOptions: (query: string) => Promise<SearchSelectOption[]>;
+        onSelect: (option: SearchSelectOption) => Record<string, any>;
+        onChangeClear?: Record<string, any>;
+        emptyText?: string;
+    };
 }
 
 interface ExcelGridProps {
@@ -25,12 +41,20 @@ interface ExcelGridProps {
     onSearchChange?: (val: string) => void;
     onRefresh?: () => void;
     onUpdateCell: (rowId: string, key: string, value: any, row: Record<string, any>) => Promise<void>;
+    onUpdateRow?: (rowId: string, patch: Record<string, any>, row: Record<string, any>) => Promise<void>;
     onCreateRow?: (newRow: Record<string, any>) => Promise<void>;
     onDeleteRow?: (rowId: string) => Promise<void>;
     onImportRows?: (rows: Record<string, any>[], overwrite: boolean) => Promise<{ inserted: number; updated: number; skipped: number; errors?: any[] }>;
     datalistOptions?: Record<string, string[]>;
     defaultNewRow?: Record<string, any>;
     extraHeader?: React.ReactNode;
+    expandedRowId?: string | null;
+    onToggleExpandRow?: (row: Record<string, any>) => void;
+    renderExpandedRow?: (row: Record<string, any>) => React.ReactNode;
+    getRowExpandBadge?: (row: Record<string, any>) => React.ReactNode;
+    expandColumnLabel?: string;
+    expandOnRowClick?: boolean;
+    renderCell?: (col: GridColumn, row: Record<string, any>, displayVal: string) => React.ReactNode;
 }
 
 export const ExcelGrid: React.FC<ExcelGridProps> = ({
@@ -44,12 +68,20 @@ export const ExcelGrid: React.FC<ExcelGridProps> = ({
     onSearchChange,
     onRefresh,
     onUpdateCell,
+    onUpdateRow,
     onCreateRow,
     onDeleteRow,
     onImportRows,
     datalistOptions = {},
     defaultNewRow = {},
     extraHeader,
+    expandedRowId = null,
+    onToggleExpandRow,
+    renderExpandedRow,
+    getRowExpandBadge,
+    expandColumnLabel = '',
+    expandOnRowClick = false,
+    renderCell,
 }) => {
     const [activeCell, setActiveCell] = useState<{ rowIdx: number; colIdx: number } | null>(null);
     const [editValue, setEditValue] = useState<string>('');
@@ -58,18 +90,44 @@ export const ExcelGrid: React.FC<ExcelGridProps> = ({
     const [isImporting, setIsImporting] = useState(false);
     const [isSavingNew, setIsSavingNew] = useState(false);
     const fileInputRef = useRef<HTMLInputElement>(null);
+    const editExtraPatchRef = useRef<Record<string, any>>({});
 
     const startEdit = (rowIdx: number, colIdx: number, val: any) => {
         const col = columns[colIdx];
         if (!col || col.readOnly) return;
+        editExtraPatchRef.current = {};
         setActiveCell({ rowIdx, colIdx });
         setEditValue(val === undefined || val === null ? '' : String(val));
+    };
+
+    const commitSearchSelectCell = async (rowIdx: number, colIdx: number, opt: SearchSelectOption) => {
+        const row = rows[rowIdx];
+        const col = columns[colIdx];
+        if (!row || !col?.searchSelect) {
+            setActiveCell(null);
+            return;
+        }
+        const patch = col.searchSelect.onSelect(opt);
+        editExtraPatchRef.current = {};
+        setActiveCell(null);
+        try {
+            if (onUpdateRow) {
+                await onUpdateRow(row.id, patch, row);
+            } else {
+                for (const [k, v] of Object.entries(patch)) {
+                    await onUpdateCell(row.id, k, v, row);
+                }
+            }
+        } catch (err: any) {
+            toast.error(err?.message || 'Failed to save selection');
+        }
     };
 
     const commitEdit = async (rowIdx: number, colIdx: number, moveDir?: 'next' | 'down') => {
         const row = rows[rowIdx];
         const col = columns[colIdx];
         if (!row || !col) {
+            editExtraPatchRef.current = {};
             setActiveCell(null);
             return;
         }
@@ -82,9 +140,17 @@ export const ExcelGrid: React.FC<ExcelGridProps> = ({
             nextVal = editValue.toLowerCase() === 'true' || editValue === '1' || editValue.toLowerCase() === 'yes';
         }
 
+        const extraPatch = editExtraPatchRef.current;
+        editExtraPatchRef.current = {};
+        const hasExtra = Object.keys(extraPatch).length > 0;
+
         if (String(nextVal) !== oldVal) {
             try {
-                await onUpdateCell(row.id, col.key, nextVal, row);
+                if (hasExtra && onUpdateRow) {
+                    await onUpdateRow(row.id, { ...extraPatch, [col.key]: nextVal }, row);
+                } else {
+                    await onUpdateCell(row.id, col.key, nextVal, row);
+                }
             } catch (err: any) {
                 toast.error(err?.message || 'Failed to save cell');
             }
@@ -159,6 +225,9 @@ export const ExcelGrid: React.FC<ExcelGridProps> = ({
             if (fileInputRef.current) fileInputRef.current.value = '';
         }
     };
+
+    const hasExpandableRows = Boolean(renderExpandedRow && onToggleExpandRow);
+    const totalColSpan = 1 + (hasExpandableRows ? 1 : 0) + columns.length + (onDeleteRow ? 1 : 0);
 
     return (
         <div className="space-y-4">
@@ -253,6 +322,11 @@ export const ExcelGrid: React.FC<ExcelGridProps> = ({
                         <thead className="bg-slate-100 sticky top-0 z-10 border-b border-slate-200">
                             <tr>
                                 <th className="px-2.5 py-2 text-[10px] font-bold text-slate-400 border-r border-slate-200 w-10 text-center">#</th>
+                                {hasExpandableRows && (
+                                    <th className="px-2 py-2 text-[10px] font-bold text-slate-400 border-r border-slate-200 w-16 text-center whitespace-nowrap">
+                                        {expandColumnLabel}
+                                    </th>
+                                )}
                                 {columns.map((col) => (
                                     <th
                                         key={col.key}
@@ -268,11 +342,44 @@ export const ExcelGrid: React.FC<ExcelGridProps> = ({
                             </tr>
                         </thead>
                         <tbody className="divide-y divide-slate-100">
-                            {rows.map((row, rowIdx) => (
-                                <tr key={row.id || rowIdx} className="hover:bg-blue-50/30">
+                            {rows.map((row, rowIdx) => {
+                                const isExpanded = hasExpandableRows && expandedRowId === row.id;
+                                const isRowEditing = activeCell?.rowIdx === rowIdx;
+                                return (
+                                <React.Fragment key={row.id || rowIdx}>
+                                <tr
+                                    onClick={
+                                        hasExpandableRows && expandOnRowClick && !isRowEditing
+                                            ? () => onToggleExpandRow!(row)
+                                            : undefined
+                                    }
+                                    className={`${isExpanded ? 'bg-blue-50/40' : 'hover:bg-blue-50/30'} ${
+                                        hasExpandableRows && expandOnRowClick ? 'cursor-pointer' : ''
+                                    }`}
+                                >
                                     <td className="px-2.5 py-1.5 text-[10px] text-slate-400 border-r border-slate-100 text-center bg-slate-50/60">
                                         {rowIdx + 1}
                                     </td>
+                                    {hasExpandableRows && (
+                                        <td className="px-1.5 py-1 border-r border-slate-100 text-center">
+                                            <button
+                                                type="button"
+                                                onClick={(e) => {
+                                                    e.stopPropagation();
+                                                    onToggleExpandRow!(row);
+                                                }}
+                                                className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md text-[10px] font-semibold transition-colors ${
+                                                    isExpanded
+                                                        ? 'bg-emerald-600 text-white'
+                                                        : 'bg-slate-100 hover:bg-emerald-50 text-slate-600 hover:text-emerald-700'
+                                                }`}
+                                                title={isExpanded ? 'Hide payments' : 'Show payments'}
+                                            >
+                                                {isExpanded ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
+                                                {getRowExpandBadge?.(row)}
+                                            </button>
+                                        </td>
+                                    )}
                                     {columns.map((col, colIdx) => {
                                         const isEditing = activeCell?.rowIdx === rowIdx && activeCell?.colIdx === colIdx;
                                         const rawVal = row[col.key];
@@ -280,29 +387,99 @@ export const ExcelGrid: React.FC<ExcelGridProps> = ({
                                         return (
                                             <td
                                                 key={col.key}
-                                                onClick={() => !isEditing && startEdit(rowIdx, colIdx, rawVal)}
+                                                onClick={(e) => {
+                                                    if (isEditing) {
+                                                        e.stopPropagation();
+                                                        return;
+                                                    }
+                                                    if (!expandOnRowClick) {
+                                                        startEdit(rowIdx, colIdx, rawVal);
+                                                    }
+                                                }}
+                                                onDoubleClick={(e) => {
+                                                    if (!expandOnRowClick || isEditing || col.readOnly) return;
+                                                    e.stopPropagation();
+                                                    startEdit(rowIdx, colIdx, rawVal);
+                                                }}
                                                 className={`px-2 py-1 border-r border-slate-100 whitespace-nowrap ${
-                                                    col.readOnly ? 'bg-slate-50/50 text-slate-400' : 'cursor-cell hover:bg-blue-50/60'
+                                                    col.readOnly
+                                                        ? 'bg-slate-50/50 text-slate-400'
+                                                        : expandOnRowClick
+                                                            ? 'cursor-pointer hover:bg-blue-50/60'
+                                                            : 'cursor-cell hover:bg-blue-50/60'
                                                 }`}
                                             >
                                                 {isEditing ? (
-                                                    col.type === 'select' && col.options ? (
-                                                        <select
+                                                    col.searchSelect ? (
+                                                        <SearchSelectInput
                                                             autoFocus
                                                             value={editValue}
-                                                            onChange={(e) => setEditValue(e.target.value)}
+                                                            placeholder={col.placeholder || col.label}
+                                                            emptyText={col.searchSelect.emptyText}
+                                                            fetchOptions={col.searchSelect.fetchOptions}
+                                                            onChange={(val) => {
+                                                                setEditValue(val);
+                                                                if (col.searchSelect?.onChangeClear) {
+                                                                    editExtraPatchRef.current = {
+                                                                        ...editExtraPatchRef.current,
+                                                                        ...col.searchSelect.onChangeClear,
+                                                                    };
+                                                                }
+                                                            }}
+                                                            onSelect={(opt) => commitSearchSelectCell(rowIdx, colIdx, opt)}
                                                             onBlur={() => commitEdit(rowIdx, colIdx)}
-                                                            onKeyDown={(e) => {
-                                                                if (e.key === 'Enter') { e.preventDefault(); commitEdit(rowIdx, colIdx, 'down'); }
-                                                                if (e.key === 'Tab') { e.preventDefault(); commitEdit(rowIdx, colIdx, 'next'); }
-                                                                if (e.key === 'Escape') setActiveCell(null);
+                                                            onEnter={() => commitEdit(rowIdx, colIdx, 'down')}
+                                                            onTab={() => commitEdit(rowIdx, colIdx, 'next')}
+                                                            onEscape={() => {
+                                                                editExtraPatchRef.current = {};
+                                                                setActiveCell(null);
                                                             }}
                                                             className="w-full px-1.5 py-0.5 border border-blue-500 rounded bg-white outline-none text-xs"
-                                                        >
-                                                            {col.options.map((opt) => (
-                                                                <option key={opt} value={opt}>{opt}</option>
-                                                            ))}
-                                                        </select>
+                                                        />
+                                                    ) : col.type === 'select' && (col.selectOptions || col.options) ? (
+                                                        (() => {
+                                                            const selectOpts = col.selectOptions
+                                                                ? col.selectOptions
+                                                                : (col.options || []).map((opt) => ({ value: opt, label: opt }));
+                                                            const hasCurrent = !editValue || selectOpts.some((opt) => opt.value === editValue);
+                                                            return (
+                                                                <select
+                                                                    autoFocus
+                                                                    value={editValue}
+                                                                    onChange={(e) => {
+                                                                        const nextVal = e.target.value;
+                                                                        setEditValue(nextVal);
+                                                                        if (col.onSelectOption) {
+                                                                            const matched = selectOpts.find((o) => o.value === nextVal);
+                                                                            editExtraPatchRef.current = {
+                                                                                ...editExtraPatchRef.current,
+                                                                                ...col.onSelectOption(nextVal, matched),
+                                                                            };
+                                                                        }
+                                                                    }}
+                                                                    onBlur={() => commitEdit(rowIdx, colIdx)}
+                                                                    onKeyDown={(e) => {
+                                                                        if (e.key === 'Enter') { e.preventDefault(); commitEdit(rowIdx, colIdx, 'down'); }
+                                                                        if (e.key === 'Tab') { e.preventDefault(); commitEdit(rowIdx, colIdx, 'next'); }
+                                                                        if (e.key === 'Escape') {
+                                                                            editExtraPatchRef.current = {};
+                                                                            setActiveCell(null);
+                                                                        }
+                                                                    }}
+                                                                    className="w-full px-1.5 py-0.5 border border-blue-500 rounded bg-white outline-none text-xs"
+                                                                >
+                                                                    {col.emptyOptionLabel !== undefined && (
+                                                                        <option value="">{col.emptyOptionLabel}</option>
+                                                                    )}
+                                                                    {!hasCurrent && (
+                                                                        <option value={editValue}>{editValue}</option>
+                                                                    )}
+                                                                    {selectOpts.map((opt) => (
+                                                                        <option key={opt.value} value={opt.value}>{opt.label}</option>
+                                                                    ))}
+                                                                </select>
+                                                            );
+                                                        })()
                                                     ) : (
                                                         <input
                                                             autoFocus
@@ -319,6 +496,8 @@ export const ExcelGrid: React.FC<ExcelGridProps> = ({
                                                             className="w-full px-1.5 py-0.5 border border-blue-500 rounded bg-white outline-none text-xs"
                                                         />
                                                     )
+                                                ) : renderCell ? (
+                                                    renderCell(col, row, col.type === 'date' && displayVal ? displayVal.slice(0, 10) : displayVal)
                                                 ) : (
                                                     <span className="block min-h-[18px] truncate max-w-[240px]">
                                                         {col.type === 'date' && displayVal ? displayVal.slice(0, 10) : displayVal}
@@ -331,7 +510,10 @@ export const ExcelGrid: React.FC<ExcelGridProps> = ({
                                         <td className="px-2 py-1 text-center">
                                             <button
                                                 type="button"
-                                                onClick={() => onDeleteRow(row.id)}
+                                                onClick={(e) => {
+                                                    e.stopPropagation();
+                                                    onDeleteRow(row.id);
+                                                }}
                                                 className="text-slate-300 hover:text-rose-600 p-0.5"
                                                 title="Delete row"
                                             >
@@ -340,7 +522,16 @@ export const ExcelGrid: React.FC<ExcelGridProps> = ({
                                         </td>
                                     )}
                                 </tr>
-                            ))}
+                                {isExpanded && (
+                                    <tr className="bg-slate-50/80 border-b border-emerald-200">
+                                        <td colSpan={totalColSpan} className="p-0">
+                                            {renderExpandedRow!(row)}
+                                        </td>
+                                    </tr>
+                                )}
+                                </React.Fragment>
+                                );
+                            })}
 
                             {/* Quick Add Row */}
                             {onCreateRow && (
@@ -356,20 +547,72 @@ export const ExcelGrid: React.FC<ExcelGridProps> = ({
                                             <Plus size={12} />
                                         </button>
                                     </td>
+                                    {hasExpandableRows && <td className="border-r border-slate-200" />}
                                     {columns.map((col) => (
                                         <td key={col.key} className="px-1.5 py-1 border-r border-slate-200">
                                             {col.readOnly ? (
                                                 <span className="text-[10px] text-slate-400 italic">auto</span>
-                                            ) : col.type === 'select' && col.options ? (
-                                                <select
-                                                    value={newRow[col.key] ?? col.options[0] ?? ''}
-                                                    onChange={(e) => setNewRow((prev) => ({ ...prev, [col.key]: e.target.value }))}
+                                            ) : col.searchSelect ? (
+                                                <SearchSelectInput
+                                                    placeholder={col.placeholder || col.label}
+                                                    emptyText={col.searchSelect.emptyText}
+                                                    value={newRow[col.key] ?? ''}
+                                                    fetchOptions={col.searchSelect.fetchOptions}
+                                                    onChange={(val) =>
+                                                        setNewRow((prev) => ({
+                                                            ...prev,
+                                                            ...(col.searchSelect?.onChangeClear || {}),
+                                                            [col.key]: val,
+                                                        }))
+                                                    }
+                                                    onSelect={(opt) =>
+                                                        setNewRow((prev) => ({
+                                                            ...prev,
+                                                            ...col.searchSelect!.onSelect(opt),
+                                                        }))
+                                                    }
+                                                    onEnter={() => handleAddRowSubmit()}
                                                     className="w-full px-1.5 py-1 border border-slate-200 rounded bg-white text-xs outline-none focus:border-emerald-500"
-                                                >
-                                                    {col.options.map((opt) => (
-                                                        <option key={opt} value={opt}>{opt}</option>
-                                                    ))}
-                                                </select>
+                                                />
+                                            ) : col.type === 'select' && (col.selectOptions || col.options) ? (
+                                                (() => {
+                                                    const selectOpts = col.selectOptions
+                                                        ? col.selectOptions
+                                                        : (col.options || []).map((opt) => ({ value: opt, label: opt }));
+                                                    const currentVal =
+                                                        col.emptyOptionLabel !== undefined
+                                                            ? (newRow[col.key] ?? '')
+                                                            : (newRow[col.key] ?? selectOpts[0]?.value ?? '');
+                                                    const hasCurrent = !currentVal || selectOpts.some((opt) => opt.value === currentVal);
+                                                    return (
+                                                        <select
+                                                            value={currentVal}
+                                                            onChange={(e) => {
+                                                                const nextVal = e.target.value;
+                                                                if (col.onSelectOption) {
+                                                                    const matched = selectOpts.find((o) => o.value === nextVal);
+                                                                    setNewRow((prev) => ({
+                                                                        ...prev,
+                                                                        ...col.onSelectOption!(nextVal, matched),
+                                                                    }));
+                                                                } else {
+                                                                    setNewRow((prev) => ({ ...prev, [col.key]: nextVal }));
+                                                                }
+                                                            }}
+                                                            className="w-full px-1.5 py-1 border border-slate-200 rounded bg-white text-xs outline-none focus:border-emerald-500"
+                                                        >
+                                                            {col.emptyOptionLabel !== undefined && (
+                                                                <option value="">{col.emptyOptionLabel}</option>
+                                                            )}
+                                                            {!hasCurrent && (
+                                                                <option value={currentVal}>{currentVal}</option>
+                                                            )}
+                                                            {selectOpts.map((opt) => (
+                                                                <option key={opt.value} value={opt.value}>{opt.label}</option>
+                                                            ))}
+                                                        </select>
+                                                    );
+                                                })()
                                             ) : (
                                                 <input
                                                     type={col.type === 'number' ? 'number' : col.type === 'date' ? 'date' : 'text'}
@@ -395,7 +638,11 @@ export const ExcelGrid: React.FC<ExcelGridProps> = ({
                     </table>
                 </div>
                 <div className="px-4 py-2 bg-slate-50 border-t border-slate-200 text-[11px] text-slate-500 flex items-center justify-between">
-                    <span>Click any cell to edit inline · Tab = next cell · Enter = save &amp; down</span>
+                    <span>
+                        {hasExpandableRows && expandOnRowClick
+                            ? 'Click any row to view/add payments · Double-click any cell to edit inline · Tab = next cell · Enter = save & down'
+                            : 'Click any cell to edit inline · Tab = next cell · Enter = save & down'}
+                    </span>
                     <span>{rows.length} rows</span>
                 </div>
             </div>
