@@ -1,0 +1,404 @@
+import React, { useRef, useState } from 'react';
+import * as XLSX from 'xlsx';
+import toast from 'react-hot-toast';
+import { Download, Plus, RefreshCw, Search, Trash2, Upload } from 'lucide-react';
+
+export interface GridColumn {
+    key: string;
+    label: string;
+    type?: 'text' | 'number' | 'date' | 'select' | 'boolean';
+    options?: string[];
+    readOnly?: boolean;
+    width?: string;
+    placeholder?: string;
+    datalistId?: string;
+}
+
+interface ExcelGridProps {
+    title: string;
+    subtitle?: string;
+    exportFileName: string;
+    columns: GridColumn[];
+    rows: Record<string, any>[];
+    loading?: boolean;
+    searchValue?: string;
+    onSearchChange?: (val: string) => void;
+    onRefresh?: () => void;
+    onUpdateCell: (rowId: string, key: string, value: any, row: Record<string, any>) => Promise<void>;
+    onCreateRow?: (newRow: Record<string, any>) => Promise<void>;
+    onDeleteRow?: (rowId: string) => Promise<void>;
+    onImportRows?: (rows: Record<string, any>[], overwrite: boolean) => Promise<{ inserted: number; updated: number; skipped: number; errors?: any[] }>;
+    datalistOptions?: Record<string, string[]>;
+    defaultNewRow?: Record<string, any>;
+    extraHeader?: React.ReactNode;
+}
+
+export const ExcelGrid: React.FC<ExcelGridProps> = ({
+    title,
+    subtitle,
+    exportFileName,
+    columns,
+    rows,
+    loading = false,
+    searchValue = '',
+    onSearchChange,
+    onRefresh,
+    onUpdateCell,
+    onCreateRow,
+    onDeleteRow,
+    onImportRows,
+    datalistOptions = {},
+    defaultNewRow = {},
+    extraHeader,
+}) => {
+    const [activeCell, setActiveCell] = useState<{ rowIdx: number; colIdx: number } | null>(null);
+    const [editValue, setEditValue] = useState<string>('');
+    const [newRow, setNewRow] = useState<Record<string, any>>(defaultNewRow);
+    const [overwriteImport, setOverwriteImport] = useState(false);
+    const [isImporting, setIsImporting] = useState(false);
+    const [isSavingNew, setIsSavingNew] = useState(false);
+    const fileInputRef = useRef<HTMLInputElement>(null);
+
+    const startEdit = (rowIdx: number, colIdx: number, val: any) => {
+        const col = columns[colIdx];
+        if (!col || col.readOnly) return;
+        setActiveCell({ rowIdx, colIdx });
+        setEditValue(val === undefined || val === null ? '' : String(val));
+    };
+
+    const commitEdit = async (rowIdx: number, colIdx: number, moveDir?: 'next' | 'down') => {
+        const row = rows[rowIdx];
+        const col = columns[colIdx];
+        if (!row || !col) {
+            setActiveCell(null);
+            return;
+        }
+
+        const oldVal = row[col.key] === undefined || row[col.key] === null ? '' : String(row[col.key]);
+        let nextVal: any = editValue;
+        if (col.type === 'number') {
+            nextVal = editValue === '' ? 0 : Number(editValue);
+        } else if (col.type === 'boolean') {
+            nextVal = editValue.toLowerCase() === 'true' || editValue === '1' || editValue.toLowerCase() === 'yes';
+        }
+
+        if (String(nextVal) !== oldVal) {
+            try {
+                await onUpdateCell(row.id, col.key, nextVal, row);
+            } catch (err: any) {
+                toast.error(err?.message || 'Failed to save cell');
+            }
+        }
+
+        if (moveDir === 'next') {
+            let nextCol = colIdx + 1;
+            while (nextCol < columns.length && columns[nextCol].readOnly) nextCol++;
+            if (nextCol < columns.length) {
+                startEdit(rowIdx, nextCol, row[columns[nextCol].key]);
+                return;
+            }
+        } else if (moveDir === 'down' && rowIdx + 1 < rows.length) {
+            startEdit(rowIdx + 1, colIdx, rows[rowIdx + 1][col.key]);
+            return;
+        }
+        setActiveCell(null);
+    };
+
+    const handleAddRowSubmit = async (e?: React.FormEvent) => {
+        if (e) e.preventDefault();
+        if (!onCreateRow) return;
+        try {
+            setIsSavingNew(true);
+            await onCreateRow({ ...defaultNewRow, ...newRow });
+            setNewRow(defaultNewRow);
+            toast.success('Row added');
+        } catch (err: any) {
+            toast.error(err?.message || 'Failed to add row');
+        } finally {
+            setIsSavingNew(false);
+        }
+    };
+
+    const handleExportExcel = () => {
+        const exportData = rows.map((r) => {
+            const obj: Record<string, any> = {};
+            for (const c of columns) {
+                obj[c.key] = r[c.key] ?? '';
+            }
+            return obj;
+        });
+        const ws = XLSX.utils.json_to_sheet(exportData);
+        const wb = XLSX.utils.book_new();
+        XLSX.utils.book_append_sheet(wb, ws, 'Data');
+        XLSX.writeFile(wb, `${exportFileName}.xlsx`);
+        toast.success(`Exported ${exportData.length} rows`);
+    };
+
+    const handleImportFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+        const file = e.target.files?.[0];
+        if (!file || !onImportRows) return;
+        try {
+            setIsImporting(true);
+            const buf = await file.arrayBuffer();
+            const wb = XLSX.read(buf, { type: 'array' });
+            const ws = wb.Sheets[wb.SheetNames[0]];
+            const parsed = XLSX.utils.sheet_to_json<Record<string, any>>(ws, { defval: '' });
+            if (parsed.length === 0) {
+                toast.error('Spreadsheet is empty');
+                return;
+            }
+            const res = await onImportRows(parsed, overwriteImport);
+            toast.success(`Imported: ${res.inserted} added, ${res.updated} updated, ${res.skipped} skipped`);
+            if (res.errors && res.errors.length > 0) {
+                toast.error(`${res.errors.length} row(s) had errors`);
+            }
+        } catch (err: any) {
+            toast.error(err?.message || 'Import failed');
+        } finally {
+            setIsImporting(false);
+            if (fileInputRef.current) fileInputRef.current.value = '';
+        }
+    };
+
+    return (
+        <div className="space-y-4">
+            {/* Datalists for autocomplete */}
+            {Object.entries(datalistOptions).map(([id, opts]) => (
+                <datalist key={id} id={id}>
+                    {opts.map((o) => (
+                        <option key={o} value={o} />
+                    ))}
+                </datalist>
+            ))}
+
+            {/* Toolbar */}
+            <div className="bg-white rounded-2xl border border-slate-200 p-4 flex flex-wrap items-center justify-between gap-3 shadow-xs">
+                <div>
+                    <h1 className="text-lg font-extrabold text-slate-900">{title}</h1>
+                    {subtitle && <p className="text-xs text-slate-500 mt-0.5">{subtitle}</p>}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                    {onSearchChange && (
+                        <div className="relative">
+                            <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                            <input
+                                type="text"
+                                value={searchValue}
+                                onChange={(e) => onSearchChange(e.target.value)}
+                                placeholder="Search..."
+                                className="pl-8 pr-3 py-1.5 text-xs border border-slate-200 rounded-xl bg-slate-50 focus:bg-white focus:border-slate-400 outline-none w-48"
+                            />
+                        </div>
+                    )}
+
+                    {onImportRows && (
+                        <>
+                            <label className="flex items-center gap-1.5 text-xs text-slate-600 px-2 py-1.5 rounded-xl border border-slate-200 bg-slate-50 cursor-pointer select-none">
+                                <input
+                                    type="checkbox"
+                                    checked={overwriteImport}
+                                    onChange={(e) => setOverwriteImport(e.target.checked)}
+                                    className="rounded"
+                                />
+                                <span>Overwrite</span>
+                            </label>
+                            <input
+                                ref={fileInputRef}
+                                type="file"
+                                accept=".xlsx,.xls,.csv"
+                                onChange={handleImportFile}
+                                className="hidden"
+                            />
+                            <button
+                                type="button"
+                                disabled={isImporting}
+                                onClick={() => fileInputRef.current?.click()}
+                                className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700"
+                            >
+                                <Upload size={13} />
+                                {isImporting ? 'Importing...' : 'Import .xlsx'}
+                            </button>
+                        </>
+                    )}
+
+                    <button
+                        type="button"
+                        onClick={handleExportExcel}
+                        className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold"
+                    >
+                        <Download size={13} />
+                        Export .xlsx
+                    </button>
+
+                    {onRefresh && (
+                        <button
+                            type="button"
+                            onClick={onRefresh}
+                            className="p-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-600"
+                            title="Refresh"
+                        >
+                            <RefreshCw size={14} className={loading ? 'animate-spin' : ''} />
+                        </button>
+                    )}
+                </div>
+            </div>
+
+            {extraHeader}
+
+            {/* Spreadsheet Table */}
+            <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+                <div className="overflow-x-auto max-h-[70vh]">
+                    <table className="w-full text-left border-collapse text-xs">
+                        <thead className="bg-slate-100 sticky top-0 z-10 border-b border-slate-200">
+                            <tr>
+                                <th className="px-2.5 py-2 text-[10px] font-bold text-slate-400 border-r border-slate-200 w-10 text-center">#</th>
+                                {columns.map((col) => (
+                                    <th
+                                        key={col.key}
+                                        style={col.width ? { minWidth: col.width } : undefined}
+                                        className="px-2.5 py-2 text-[11px] font-bold text-slate-700 uppercase tracking-wider border-r border-slate-200 whitespace-nowrap"
+                                    >
+                                        {col.label}
+                                    </th>
+                                ))}
+                                {onDeleteRow && (
+                                    <th className="px-2 py-2 text-[10px] font-bold text-slate-400 w-10 text-center">Del</th>
+                                )}
+                            </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100">
+                            {rows.map((row, rowIdx) => (
+                                <tr key={row.id || rowIdx} className="hover:bg-blue-50/30">
+                                    <td className="px-2.5 py-1.5 text-[10px] text-slate-400 border-r border-slate-100 text-center bg-slate-50/60">
+                                        {rowIdx + 1}
+                                    </td>
+                                    {columns.map((col, colIdx) => {
+                                        const isEditing = activeCell?.rowIdx === rowIdx && activeCell?.colIdx === colIdx;
+                                        const rawVal = row[col.key];
+                                        const displayVal = rawVal === undefined || rawVal === null ? '' : String(rawVal);
+                                        return (
+                                            <td
+                                                key={col.key}
+                                                onClick={() => !isEditing && startEdit(rowIdx, colIdx, rawVal)}
+                                                className={`px-2 py-1 border-r border-slate-100 whitespace-nowrap ${
+                                                    col.readOnly ? 'bg-slate-50/50 text-slate-400' : 'cursor-cell hover:bg-blue-50/60'
+                                                }`}
+                                            >
+                                                {isEditing ? (
+                                                    col.type === 'select' && col.options ? (
+                                                        <select
+                                                            autoFocus
+                                                            value={editValue}
+                                                            onChange={(e) => setEditValue(e.target.value)}
+                                                            onBlur={() => commitEdit(rowIdx, colIdx)}
+                                                            onKeyDown={(e) => {
+                                                                if (e.key === 'Enter') { e.preventDefault(); commitEdit(rowIdx, colIdx, 'down'); }
+                                                                if (e.key === 'Tab') { e.preventDefault(); commitEdit(rowIdx, colIdx, 'next'); }
+                                                                if (e.key === 'Escape') setActiveCell(null);
+                                                            }}
+                                                            className="w-full px-1.5 py-0.5 border border-blue-500 rounded bg-white outline-none text-xs"
+                                                        >
+                                                            {col.options.map((opt) => (
+                                                                <option key={opt} value={opt}>{opt}</option>
+                                                            ))}
+                                                        </select>
+                                                    ) : (
+                                                        <input
+                                                            autoFocus
+                                                            type={col.type === 'number' ? 'number' : col.type === 'date' ? 'date' : 'text'}
+                                                            list={col.datalistId}
+                                                            value={editValue}
+                                                            onChange={(e) => setEditValue(e.target.value)}
+                                                            onBlur={() => commitEdit(rowIdx, colIdx)}
+                                                            onKeyDown={(e) => {
+                                                                if (e.key === 'Enter') { e.preventDefault(); commitEdit(rowIdx, colIdx, 'down'); }
+                                                                if (e.key === 'Tab') { e.preventDefault(); commitEdit(rowIdx, colIdx, 'next'); }
+                                                                if (e.key === 'Escape') setActiveCell(null);
+                                                            }}
+                                                            className="w-full px-1.5 py-0.5 border border-blue-500 rounded bg-white outline-none text-xs"
+                                                        />
+                                                    )
+                                                ) : (
+                                                    <span className="block min-h-[18px] truncate max-w-[240px]">
+                                                        {col.type === 'date' && displayVal ? displayVal.slice(0, 10) : displayVal}
+                                                    </span>
+                                                )}
+                                            </td>
+                                        );
+                                    })}
+                                    {onDeleteRow && (
+                                        <td className="px-2 py-1 text-center">
+                                            <button
+                                                type="button"
+                                                onClick={() => onDeleteRow(row.id)}
+                                                className="text-slate-300 hover:text-rose-600 p-0.5"
+                                                title="Delete row"
+                                            >
+                                                <Trash2 size={13} />
+                                            </button>
+                                        </td>
+                                    )}
+                                </tr>
+                            ))}
+
+                            {/* Quick Add Row */}
+                            {onCreateRow && (
+                                <tr className="bg-emerald-50/40 border-t-2 border-emerald-200">
+                                    <td className="px-2 py-1.5 text-center">
+                                        <button
+                                            type="button"
+                                            disabled={isSavingNew}
+                                            onClick={() => handleAddRowSubmit()}
+                                            className="p-1 rounded bg-emerald-600 hover:bg-emerald-700 text-white"
+                                            title="Add row"
+                                        >
+                                            <Plus size={12} />
+                                        </button>
+                                    </td>
+                                    {columns.map((col) => (
+                                        <td key={col.key} className="px-1.5 py-1 border-r border-slate-200">
+                                            {col.readOnly ? (
+                                                <span className="text-[10px] text-slate-400 italic">auto</span>
+                                            ) : col.type === 'select' && col.options ? (
+                                                <select
+                                                    value={newRow[col.key] ?? col.options[0] ?? ''}
+                                                    onChange={(e) => setNewRow((prev) => ({ ...prev, [col.key]: e.target.value }))}
+                                                    className="w-full px-1.5 py-1 border border-slate-200 rounded bg-white text-xs outline-none focus:border-emerald-500"
+                                                >
+                                                    {col.options.map((opt) => (
+                                                        <option key={opt} value={opt}>{opt}</option>
+                                                    ))}
+                                                </select>
+                                            ) : (
+                                                <input
+                                                    type={col.type === 'number' ? 'number' : col.type === 'date' ? 'date' : 'text'}
+                                                    list={col.datalistId}
+                                                    placeholder={col.placeholder || col.label}
+                                                    value={newRow[col.key] ?? ''}
+                                                    onChange={(e) => setNewRow((prev) => ({ ...prev, [col.key]: e.target.value }))}
+                                                    onKeyDown={(e) => {
+                                                        if (e.key === 'Enter') {
+                                                            e.preventDefault();
+                                                            handleAddRowSubmit();
+                                                        }
+                                                    }}
+                                                    className="w-full px-1.5 py-1 border border-slate-200 rounded bg-white text-xs outline-none focus:border-emerald-500"
+                                                />
+                                            )}
+                                        </td>
+                                    ))}
+                                    {onDeleteRow && <td />}
+                                </tr>
+                            )}
+                        </tbody>
+                    </table>
+                </div>
+                <div className="px-4 py-2 bg-slate-50 border-t border-slate-200 text-[11px] text-slate-500 flex items-center justify-between">
+                    <span>Click any cell to edit inline · Tab = next cell · Enter = save &amp; down</span>
+                    <span>{rows.length} rows</span>
+                </div>
+            </div>
+        </div>
+    );
+};

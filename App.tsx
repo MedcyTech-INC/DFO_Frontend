@@ -8,6 +8,16 @@ import { SystemLogin } from './components/superadmin/SystemLogin';
 const Dashboard = lazy(() => import('./components/Dashboard').then(module => ({ default: module.Dashboard })));
 const ControlTower = lazy(() => import('./components/ControlTower').then(module => ({ default: module.ControlTower })));
 const SuperAdminDashboard = lazy(() => import('./components/superadmin/SuperAdminDashboard').then(module => ({ default: module.SuperAdminDashboard })));
+const V2Shell = lazy(() => import('./v2/V2Shell').then(module => ({ default: module.V2Shell })));
+const V2PatientsPage = lazy(() => import('./v2/pages/V2PatientsPage').then(module => ({ default: module.V2PatientsPage })));
+const V2BillingPage = lazy(() => import('./v2/pages/V2BillingPage').then(module => ({ default: module.V2BillingPage })));
+const V2TreatmentsPage = lazy(() => import('./v2/pages/V2TreatmentsPage').then(module => ({ default: module.V2TreatmentsPage })));
+const V2DoctorsPage = lazy(() => import('./v2/pages/V2DoctorsPage').then(module => ({ default: module.V2DoctorsPage })));
+const V2ClinicsPage = lazy(() => import('./v2/pages/V2ClinicsPage').then(module => ({ default: module.V2ClinicsPage })));
+const V2OpVisitsPage = lazy(() => import('./v2/pages/V2OpVisitsPage').then(module => ({ default: module.V2OpVisitsPage })));
+const V2CashbookPage = lazy(() => import('./v2/pages/V2CashbookPage').then(module => ({ default: module.V2CashbookPage })));
+const V2ImportExportPage = lazy(() => import('./v2/pages/V2ImportExportPage').then(module => ({ default: module.V2ImportExportPage })));
+import { IS_V2, getV2HomeRoute } from './lib/version';
 import { 
   Headphones, Phone, Mail, Clock, AlertTriangle, 
   CheckCircle2, X, Send, ShieldCheck, Activity, Server, 
@@ -82,7 +92,7 @@ const AppContent: React.FC = () => {
     }
     setUserRole(role);
     setUser(userPayload);
-    navigate('/dashboard');
+    navigate(IS_V2 ? getV2HomeRoute(userPayload) : '/dashboard');
   };
 
   const handleSystemLoginSuccess = (userPayload: any) => {
@@ -133,8 +143,15 @@ const AppContent: React.FC = () => {
     <div className="min-h-screen w-full font-sans text-brand-textPrimary bg-brand-bg selection:bg-brand-primary selection:text-white flex flex-col transition-colors duration-500">
       <Suspense fallback={<div className="min-h-screen flex items-center justify-center bg-brand-bg"><p className="text-brand-textSecondary animate-pulse text-sm font-medium">Loading module...</p></div>}>
         <Routes>
-        <Route path="/" element={<LandingPage onLoginClick={() => navigate('/login')} />} />
+        <Route path="/" element={
+          IS_V2 && user
+            ? <Navigate to={getV2HomeRoute(user)} replace />
+            : <LandingPage onLoginClick={() => navigate('/login')} />
+        } />
         <Route path="/login" element={
+          IS_V2 && user
+            ? <Navigate to={getV2HomeRoute(user)} replace />
+            : (
           <div className="min-h-screen flex flex-col items-center justify-center relative bg-brand-bg overflow-hidden animate-slide-up p-4">
             {/* Background Elements for Login */}
             <div className="absolute inset-0 bg-wireframe opacity-30 pointer-events-none"></div>
@@ -313,10 +330,30 @@ const AppContent: React.FC = () => {
               </div>
             )}
           </div>
+          )
         } />
         <Route path="/control-tower" element={user ? <ControlTower onLogout={handleLogout} userRole={userRole} /> : <Navigate to="/login" replace />} />
         <Route path="/billing" element={user ? <BillingLedgerView /> : <Navigate to="/login" replace />} />
-        <Route path="/dashboard/*" element={user ? <Dashboard onLogout={handleLogout} userRole={userRole} /> : <Navigate to="/login" replace />} />
+        <Route path="/dashboard/*" element={
+          user ? (
+            IS_V2 ? <Navigate to={getV2HomeRoute(user)} replace /> : <Dashboard onLogout={handleLogout} userRole={userRole} />
+          ) : (
+            <Navigate to="/login" replace />
+          )
+        } />
+
+        {/* Standalone OPDESK v2 Routes */}
+        <Route path="/v2" element={user ? <V2Shell /> : <Navigate to="/login" replace />}>
+          <Route index element={<Navigate to={getV2HomeRoute(user)} replace />} />
+          <Route path="patients" element={<V2PatientsPage />} />
+          <Route path="billing" element={<V2BillingPage />} />
+          <Route path="treatments" element={<V2TreatmentsPage />} />
+          <Route path="doctors" element={<V2DoctorsPage />} />
+          <Route path="clinics" element={<V2ClinicsPage />} />
+          <Route path="op-visits" element={<V2OpVisitsPage />} />
+          <Route path="cashbook" element={<V2CashbookPage />} />
+          <Route path="import-export" element={<V2ImportExportPage />} />
+        </Route>
         
         {/* Super Admin Routes */}
         <Route path="/system" element={<SystemLogin onLoginSuccess={handleSystemLoginSuccess} />} />
