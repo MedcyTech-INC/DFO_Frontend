@@ -234,7 +234,7 @@ export const PatientsView: React.FC<PatientsViewProps> = ({ onNavigateToLeads, u
                     p.email || extra.email || '',
                     extra.education || '',
                     extra.referred_type || '',
-                    extra.referred_details || '',
+                    p.referral_doctor || p.referralDoctor || extra.referred_details || '',
                     extra.marketing_person || '',
                     extra.reason_of_visit || '',
                     p.area || extra.area || '',
@@ -716,17 +716,23 @@ export const PatientsView: React.FC<PatientsViewProps> = ({ onNavigateToLeads, u
                                     size="sm"
                                     onClick={() => {
                                         const headers = [
-                                            'Branch',
                                             'PatientId',
-                                            'Proposed Patient ID',
                                             'Name',
+                                            'Gender/Age',
+                                            'Surrogate',
+                                            'Nationality',
                                             'Phone',
-                                            'Gender',
-                                            'Age',
-                                            'Reg.At',
-                                            'Area',
+                                            'Treatment Doctor',
+                                            'Email',
+                                            'Education',
                                             'Referred Type',
                                             'Referred Details',
+                                            'Marketing Person',
+                                            'Reason Of Visit',
+                                            'Area',
+                                            'Reg.At',
+                                            'Reg.By',
+                                            'Status',
                                         ];
                                         const ws = XLSX.utils.aoa_to_sheet([headers]);
                                         const wb = XLSX.utils.book_new();
@@ -959,15 +965,19 @@ export const PatientsView: React.FC<PatientsViewProps> = ({ onNavigateToLeads, u
                 <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/50 backdrop-blur-sm p-6 md:p-10 py-10">
                     <ClinicRegistrationForm
                         initialData={leadForConversion || {}}
-                        onSuccess={() => {
-                            setIsNewPatientMode(false);
-                            setLeadForConversion(null);
-                            fetchPatients();
+                            registerOnly = { true}
+                            onSuccess = {(patientId, _apptId, createdPatient) => {
+                        setIsNewPatientMode(false);
+                    setLeadForConversion(null);
+                    fetchPatients();
+                    if (createdPatient || patientId) {
+                        setSelectedPatient(createdPatient || { id: patientId });
+                            }
                         }}
-                        onCancel={() => {
-                            setIsNewPatientMode(false);
-                            setLeadForConversion(null);
-                        }}
+                    onCancel={() => {
+                        setIsNewPatientMode(false);
+                        setLeadForConversion(null);
+                    }}
                     />
                 </div>,
                 document.body

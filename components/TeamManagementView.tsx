@@ -237,6 +237,11 @@ export const TeamManagementView: React.FC = () => {
     }
   })();
   const orgBranches: Array<{ clinic_id: string; name: string; branch_code?: string | null }> = currentAuthUser?.branches || [];
+  const canManageTeam = !!(
+    currentAuthUser?.is_clinic_admin ||
+    currentAuthUser?.is_org_admin ||
+    String(currentAuthUser?.role || '').toLowerCase() === 'admin'
+  );
   const canManageDoctorBranches = !!currentAuthUser?.is_org_admin && orgBranches.length > 0;
 
   useEffect(() => {
@@ -406,13 +411,15 @@ export const TeamManagementView: React.FC = () => {
               Add Branch
             </button>
           )}
-          <button
-            onClick={handleOpenCreateModal}
-            className="flex items-center gap-2 bg-brand-primary hover:bg-brand-primaryDark text-white px-4 py-2.5 rounded-xl text-sm font-bold shadow-sm transition-all active:scale-95"
-          >
-            <UserPlus size={16} />
-            Add Member
-          </button>
+          {canManageTeam && (
+            <button
+              onClick={handleOpenCreateModal}
+              className="flex items-center gap-2 bg-brand-primary hover:bg-brand-primaryDark text-white px-4 py-2.5 rounded-xl text-sm font-bold shadow-sm transition-all active:scale-95"
+            >
+              <UserPlus size={16} />
+              Add Member
+            </button>
+          )}
         </div>
       </div>
 

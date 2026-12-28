@@ -656,14 +656,6 @@ export const PatientProfile: React.FC<PatientProfileProps> = ({ patient: initial
                         </div>
                     </div>
                     <div className="flex items-center space-x-2 flex-shrink-0">
-                        {onCompleteConsultation && !isConsultationComplete && (
-                            <button
-                                onClick={handleComplete}
-                                className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl shadow-xs flex items-center transition-all active:scale-95 text-xs gap-1.5"
-                            >
-                                <CheckCircle2 size={14} /> Done
-                            </button>
-                        )}
                         <button onClick={onClose} className="p-2 hover:bg-slate-100 rounded-xl text-slate-400 hover:text-slate-800 transition-colors ml-1" title="Close">
                             <X size={20} />
                         </button>
@@ -859,29 +851,29 @@ export const PatientProfile: React.FC<PatientProfileProps> = ({ patient: initial
                                                                 ].sort((a: any, b: any) => new Date(b.date || 0).getTime() - new Date(a.date || 0).getTime());
 
                                                                 return (
-                                                            <div>
-                                                                <h4 className="font-semibold text-slate-800 mb-1.5">OP Visits &amp; Appointments ({mergedOpVisits.length})</h4>
-                                                                {mergedOpVisits.length === 0 ? (
-                                                                    <p className="text-slate-400">No OP visits recorded.</p>
-                                                                ) : (
-                                                                    <div className="border border-slate-200 rounded-xl divide-y divide-slate-100">
-                                                                        {mergedOpVisits.map((a: any, i: number) => (
-                                                                            <div key={a.id || i} className="px-3 py-2 flex items-center justify-between">
-                                                                                <div>
-                                                                                    <p className="font-medium text-slate-800">
-                                                                                        {a.type || a.reason || 'OP Consultation'}
-                                                                                        {a.billCount ? ` (${a.billCount} bill${a.billCount > 1 ? 's' : ''} • ₹${Number(a.totalAmount || 0).toLocaleString('en-IN')})` : ''}
-                                                                                    </p>
-                                                                                    <p className="text-slate-500">{a.date ? String(a.date).slice(0, 10) : ''} {a.time || ''}</p>
-                                                                                </div>
-                                                                                <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 font-medium">
-                                                                                    {a.status || 'Scheduled'}
-                                                                                </span>
+                                                                    <div>
+                                                                        <h4 className="font-semibold text-slate-800 mb-1.5">OP Visits &amp; Appointments ({mergedOpVisits.length})</h4>
+                                                                        {mergedOpVisits.length === 0 ? (
+                                                                            <p className="text-slate-400">No OP visits recorded.</p>
+                                                                        ) : (
+                                                                            <div className="border border-slate-200 rounded-xl divide-y divide-slate-100">
+                                                                                {mergedOpVisits.map((a: any, i: number) => (
+                                                                                    <div key={a.id || i} className="px-3 py-2 flex items-center justify-between">
+                                                                                        <div>
+                                                                                            <p className="font-medium text-slate-800">
+                                                                                                {a.type || a.reason || 'OP Consultation'}
+                                                                                                {a.billCount ? ` (${a.billCount} bill${a.billCount > 1 ? 's' : ''} • ₹${Number(a.totalAmount || 0).toLocaleString('en-IN')})` : ''}
+                                                                                            </p>
+                                                                                            <p className="text-slate-500">{a.date ? String(a.date).slice(0, 10) : ''} {a.time || ''}</p>
+                                                                                        </div>
+                                                                                        <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 font-medium">
+                                                                                            {a.status || 'Scheduled'}
+                                                                                        </span>
+                                                                                    </div>
+                                                                                ))}
                                                                             </div>
-                                                                        ))}
+                                                                        )}
                                                                     </div>
-                                                                )}
-                                                            </div>
                                                                 );
                                                             })()}
                                                             <div>
@@ -1009,6 +1001,7 @@ export const PatientProfile: React.FC<PatientProfileProps> = ({ patient: initial
                                     <UnifiedConsultationPad
                                         patientId={patient.id}
                                         userRole={userRole}
+                                        appointments={patientAppointments}
                                         existingNote={consultationNote}
                                         historyNotes={historyNotes}
                                         onSaveComplete={() => {

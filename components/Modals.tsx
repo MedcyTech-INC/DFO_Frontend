@@ -73,9 +73,9 @@ export const RescheduleModal: React.FC<RescheduleModalProps> = ({ isOpen, onClos
             const dayOfWeek = selectedDate.getDay();
 
             if (doctorSchedules.length > 0) {
-                const shiftForDay = doctorSchedules.find(s => s.day_of_week === dayOfWeek);
+                const shiftsForDay = doctorSchedules.filter(s => s.day_of_week === dayOfWeek && s.is_active !== false);
                 
-                if (!shiftForDay) {
+                if (shiftsForDay.length === 0) {
                     toast.error(`${doctorName} is not available on ${selectedDate.toLocaleDateString('en-US', { weekday: 'long' })}s.`);
                     setDate('');
                     setTime('');
@@ -83,24 +83,27 @@ export const RescheduleModal: React.FC<RescheduleModalProps> = ({ isOpen, onClos
                     return;
                 }
 
-                const slots: string[] = [];
+                const slotSet = new Set<string>();
                 const parseTime = (t: string) => {
                     const [h, m2] = t.split(':').map(Number);
                     return h * 60 + m2;
                 };
 
-                let currentMinutes = parseTime(shiftForDay.start_time);
-                const endMinutes = parseTime(shiftForDay.end_time);
-                const duration = shiftForDay.slot_duration_minutes || 15;
+                for (const shift of shiftsForDay) {
+                    let currentMinutes = parseTime(shift.start_time);
+                    const endMinutes = parseTime(shift.end_time);
+                    const duration = shift.slot_duration_minutes || 15;
 
-                while (currentMinutes + duration <= endMinutes) {
-                    const h = Math.floor(currentMinutes / 60);
-                    const m2 = currentMinutes % 60;
-                    const formattedTime = `${String(h).padStart(2, '0')}:${String(m2).padStart(2, '0')}`;
-                    slots.push(formattedTime);
-                    currentMinutes += duration;
+                    while (currentMinutes + duration <= endMinutes) {
+                        const h = Math.floor(currentMinutes / 60);
+                        const m2 = currentMinutes % 60;
+                        const formattedTime = `${String(h).padStart(2, '0')}:${String(m2).padStart(2, '0')}`;
+                        slotSet.add(formattedTime);
+                        currentMinutes += duration;
+                    }
                 }
-                
+
+                const slots = Array.from(slotSet).sort();
                 setAvailableTimeSlots(slots);
                 
                 try {

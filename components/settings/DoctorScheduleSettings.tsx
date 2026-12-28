@@ -38,6 +38,12 @@ export default function DoctorScheduleSettings({ userRole, currentUser, onNaviga
   const [customEndDate, setCustomEndDate] = useState<string>(
     new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString().split('T')[0]
   );
+  const [impactModal, setImpactModal] = useState<{
+    appointments: any[];
+    payload: any[];
+    startStr: string;
+    endStr: string;
+  } | null>(null);
 
   const handleGlobalDurationChange = (val: number) => {
     setGlobalSlotDuration(val);
@@ -55,7 +61,7 @@ export default function DoctorScheduleSettings({ userRole, currentUser, onNaviga
     } else if (userRole === 'Doctor') {
       setSelectedDoctorId(currentUser?.id || '');
     }
-  }, [userRole, currentUser]);
+  }, [userRole, currentUser?.id, currentUser?.clinic_id]);
 
   useEffect(() => {
     if (selectedDoctorId) {
@@ -66,11 +72,14 @@ export default function DoctorScheduleSettings({ userRole, currentUser, onNaviga
   const fetchDoctors = async () => {
     try {
       const res = await api.getDoctors();
-      if (res.success && res.data) {
-        setDoctors(res.data);
-        if (res.data.length > 0 && !selectedDoctorId) {
-          setSelectedDoctorId(res.data[0].id);
+      const docs = Array.isArray(res?.data) ? res.data : (Array.isArray(res) ? res : []);
+      setDoctors(docs);
+      if (docs.length > 0) {
+        if (!selectedDoctorId || !docs.some((d: any) => d.id === selectedDoctorId)) {
+          setSelectedDoctorId(docs[0].id);
         }
+      } else {
+        setSelectedDoctorId('');
       }
     } catch (error) {
       console.error("Failed to fetch doctors", error);
@@ -293,7 +302,16 @@ export default function DoctorScheduleSettings({ userRole, currentUser, onNaviga
         room_number: s.room_number || null
       }));
 
-      await api.saveSchedules(selectedDoctorId, payload, startStr, endStr);
+      const res = await api.saveSchedules(selectedDoctorId, payload, startStr, endStr);
+      if (res?.requiresConfirmation && Array.isArray(res.impactedAppointments)) {
+        setImpactModal({
+          appointments: res.impactedAppointments,
+          payload,
+          startStr,
+          endStr,
+        });
+        return;
+      }
       toast.success(`Schedule saved! Consultation slots generated from ${startStr} to ${endStr}`);
     } catch (error: any) {
       console.error("Failed to save schedules", error);
@@ -328,11 +346,15 @@ export default function DoctorScheduleSettings({ userRole, currentUser, onNaviga
               onChange={(e) => setSelectedDoctorId(e.target.value)}
               className="bg-brand-bg border border-brand-border rounded-xl px-3.5 py-2 text-xs font-bold text-brand-textPrimary outline-none focus:border-brand-primary shadow-2xs"
             >
-              {doctors.map(doc => (
-                <option key={doc.id} value={doc.id}>
-                  {doc.name ? `Dr. ${doc.name.replace(/^Dr\.\s*/i, '')}` : (doc.email || 'Doctor')}
-                </option>
-              ))}
+              {doctors.length === 0 ? (
+                <option value="">No doctors found</option>
+              ) : (
+                doctors.map(doc => (
+                  <option key={doc.id} value={doc.id}>
+                    {doc.name ? `Dr. ${doc.name.replace(/^Dr\.\s*/i, '')}` : (doc.email || 'Doctor')}
+                  </option>
+                ))
+              )}
             </select>
           </div>
         )}
@@ -533,6 +555,73 @@ export default function DoctorScheduleSettings({ userRole, currentUser, onNaviga
           </button>
         </div>
       </div>
+
+      {impactModal && (
+        <div className="fixed inset-0 z-[100] bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-brand-surface border border-brand-border rounded-2xl shadow-2xl max-w-lg w-full p-6 space-y-4">
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-xl bg-amber-500/10 text-amber-600 flex items-center justify-center shrink-0">
+                <AlertCircle size={20} />
+              </div>
+              <div>
+                <h3 className="text-base font-bold text-brand-textPrimary">
+                  {impactModal.appointments.length} Booked Appointment{impactModal.appointments.length > 1 ? 's' : ''} Outside New Shift
+                </h3>
+                <p className="text-xs text-brand-textSecondary mt-0.5">
+                  Confirming will save the new schedule and add these patients to the <strong>Follow-Ups Queue</strong> so staff/nurses can call and reschedule them.
+                </p>
+              </div>
+            </div>
+
+            <div className="max-h-56 overflow-y-auto border border-brand-border rounded-xl divide-y divide-brand-border text-xs">
+              {impactModal.appointments.map((a: any) => (
+                <div key={a.id} className="px-3.5 py-2.5 flex items-center justify-between gap-2">
+                  <div>
+                    <div className="font-semibold text-brand-textPrimary">{a.patient_name_snapshot || 'Patient'}</div>
+                    <div className="text-[11px] text-brand-textSecondary">{a.patient_phone_snapshot || 'No phone'}</div>
+                  </div>
+                  <div className="text-right font-mono text-[11px] text-amber-700 bg-amber-50 px-2 py-1 rounded">
+                    {a.appointment_date} {String(a.start_time || '').slice(0, 5)}
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <div className="flex items-center justify-end gap-2.5 pt-2">
+              <button
+                type="button"
+                onClick={() => setImpactModal(null)}
+                disabled={saving}
+                className="px-4 py-2 rounded-xl border border-brand-border text-xs font-semibold text-brand-textSecondary hover:bg-brand-bg"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={saving}
+                onClick={async () => {
+                  setSaving(true);
+                  try {
+                    await api.saveSchedules(selectedDoctorId, impactModal.payload, impactModal.startStr, impactModal.endStr, {
+                      confirmOverride: true,
+                      createFollowUps: true,
+                    });
+                    toast.success(`Schedule saved & ${impactModal.appointments.length} patient(s) added to Follow-Ups Queue`);
+                    setImpactModal(null);
+                  } catch (err: any) {
+                    toast.error(err?.message || 'Failed to save schedule');
+                  } finally {
+                    setSaving(false);
+                  }
+                }}
+                className="px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold shadow-sm disabled:opacity-50"
+              >
+                {saving ? 'Saving...' : 'Confirm & Add to Follow-Ups'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

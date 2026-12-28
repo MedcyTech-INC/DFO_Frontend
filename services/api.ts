@@ -176,9 +176,9 @@ export const api = {
 
         // Map backend schema to frontend expectations
         const mapAppointment = (appt: any) => {
-            let typeStr = appt.type || (appt.department ? appt.department.name : 'Visit');
-            if (typeStr.toLowerCase() === 'consultant' || typeStr.toLowerCase() === 'consultation' || typeStr.toLowerCase() === 'general consultation') {
-                typeStr = 'Visit';
+            let typeStr = appt.type || (appt.department ? appt.department.name : 'OP Consultation');
+            if (typeStr.toLowerCase() === 'consultant' || typeStr.toLowerCase() === 'consultation' || typeStr.toLowerCase() === 'general consultation' || typeStr.toLowerCase() === 'visit') {
+                typeStr = 'OP Consultation';
             }
             
             return {
@@ -200,18 +200,17 @@ export const api = {
     },
 
     getDoctors: async () => {
-        const res = await fetchJson<any>(`${API_BASE_URL}/api/v1/clinics/staff`, {
+        const res = await fetchJson<any>(`${API_BASE_URL}/api/v1/clinics/doctors`, {
             headers: getHeaders()
         });
         if (res && res.success && Array.isArray(res.data)) {
-            // Filter for doctors and map to expected format
-            res.data = res.data
-                .filter((staff: any) => staff.role?.toLowerCase() === 'doctor')
-                .map((staff: any) => ({
-                    id: staff.id,
-                    name: staff.sakhi_clinic_users?.name || staff.name || [staff.first_name, staff.last_name].filter(Boolean).join(' ') || 'Unknown Doctor',
-                    ...staff
-                }));
+            const onlyDocs = res.data.filter((d: any) => d.role?.toLowerCase() === 'doctor');
+            const list = onlyDocs.length > 0 ? onlyDocs : res.data;
+            res.data = list.map((staff: any) => ({
+                id: staff.id,
+                name: staff.name || [staff.first_name, staff.last_name].filter(Boolean).join(' ') || 'Unknown Doctor',
+                ...staff
+            }));
         }
         return res;
     },
@@ -240,11 +239,17 @@ export const api = {
         });
     },
 
-    saveSchedules: async (doctorId: string, schedules: any[], startDate?: string, endDate?: string) => {
+    saveSchedules: async (
+        doctorId: string,
+        schedules: any[],
+        startDate?: string,
+        endDate?: string,
+        options?: { confirmOverride?: boolean; createFollowUps?: boolean },
+    ) => {
         return fetchJson<any>(`${API_BASE_URL}/api/v1/clinics/schedules/${doctorId}`, {
             method: 'POST',
             headers: getHeaders(),
-            body: JSON.stringify({ schedules, startDate, endDate })
+            body: JSON.stringify({ schedules, startDate, endDate, ...(options || {}) })
         });
     },
 
@@ -510,6 +515,7 @@ export const api = {
             gender: data.gender || undefined,
             marital_status: data.marital_status || data.maritalStatus || undefined,
             blood_group: data.bloodGroup || data.blood_group || undefined,
+            aadhar: data.aadhar || undefined,
             email: data.email || undefined,
             mobile,
             street: location || undefined,
@@ -861,11 +867,11 @@ export const api = {
         });
     },
 
-    saveClinicalNote: async (patientId: string, note: string) => {
+    saveClinicalNote: async (patientId: string, note: string, appointmentId?: string) => {
         return fetchJson<any>(`${API_BASE_URL}/api/v1/clinics/patients/${patientId}/clinical-notes`, {
             method: 'POST',
             headers: getHeaders(),
-            body: JSON.stringify({ note })
+            body: JSON.stringify({ note, ...(appointmentId ? { appointment_id: appointmentId } : {}) })
         });
     },
 

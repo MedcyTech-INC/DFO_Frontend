@@ -54,7 +54,7 @@ export const TimelineContainer: React.FC<TimelineContainerProps> = ({ patientId 
             const response = await api.getPatientTimeline(patientId, page, LIMIT, selectedTypes);
             const data = response?.data || (Array.isArray(response) ? response : []);
             const fetchedEvents = Array.isArray(data) ? data : [];
-            
+
             setEvents(prev => page === 1 ? fetchedEvents : [...prev, ...fetchedEvents]);
             setHasMore(fetchedEvents.length === LIMIT);
         } catch (err) {
@@ -125,8 +125,8 @@ export const TimelineContainer: React.FC<TimelineContainerProps> = ({ patientId 
         return (
             <div className="flex flex-col items-center justify-center p-8 bg-white border border-brand-border rounded-lg shadow-2xs">
                 <p className="text-rose-600 text-xs font-bold mb-2">{error}</p>
-                <button 
-                    onClick={() => { setPage(1); fetchTimeline(true); }} 
+                <button
+                    onClick={() => { setPage(1); fetchTimeline(true); }}
                     className="px-3 py-1.5 bg-brand-primary text-white text-xs font-bold rounded-md hover:bg-brand-primaryDark transition-colors shadow-xs"
                 >
                     Retry
@@ -150,11 +150,10 @@ export const TimelineContainer: React.FC<TimelineContainerProps> = ({ patientId 
                             <button
                                 key={type.id}
                                 onClick={() => toggleType(type.id)}
-                                className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold rounded-md transition-all border ${
-                                    isSelected
-                                        ? 'bg-brand-primary text-white border-brand-primary shadow-xs'
-                                        : 'bg-white text-slate-600 border-slate-200 hover:border-brand-primary/40 hover:text-brand-primary'
-                                }`}
+                                className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold rounded-md transition-all border ${isSelected
+                                    ? 'bg-brand-primary text-white border-brand-primary shadow-xs'
+                                    : 'bg-white text-slate-600 border-slate-200 hover:border-brand-primary/40 hover:text-brand-primary'
+                                    }`}
                             >
                                 <Icon size={12} className={isSelected ? 'text-white' : 'text-slate-400'} />
                                 <span>{type.label}</span>
@@ -217,8 +216,8 @@ export const TimelineContainer: React.FC<TimelineContainerProps> = ({ patientId 
                                 }
 
                                 return (
-                                    <div 
-                                        key={encounter.dateKey} 
+                                    <div
+                                        key={encounter.dateKey}
                                         ref={isLast ? lastElementRef : null}
                                         className="relative flex items-start gap-3 sm:gap-5 group"
                                     >

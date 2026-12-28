@@ -245,7 +245,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ onLogout, userRole }) => {
       setTotalPatientsCount(total);
       const items = Array.isArray(res) ? res : Array.isArray(res?.data) ? res.data : res?.data?.items || res?.items || [];
       setRecentPatients(items);
-    }).catch(() => {});
+    }).catch(() => { });
   }, []);
   const [isProfileDropdownOpen, setIsProfileDropdownOpen] = useState(false);
   const [isProfileModalOpen, setIsProfileModalOpen] = useState(false);
@@ -711,12 +711,12 @@ export const Dashboard: React.FC<DashboardProps> = ({ onLogout, userRole }) => {
             } catch (e) { }
             return null;
           })()}
-            <NavItem
-              icon={<FileText size={20} />}
-              label="Billing"
-              active={location.pathname === '/dashboard/billing'}
-              onClick={() => navigate('/dashboard/billing')}
-            />
+          <NavItem
+            icon={<FileText size={20} />}
+            label="Billing"
+            active={location.pathname === '/dashboard/billing'}
+            onClick={() => navigate('/dashboard/billing')}
+          />
         </nav>
 
         {/* System Status Pill */}
@@ -762,11 +762,10 @@ export const Dashboard: React.FC<DashboardProps> = ({ onLogout, userRole }) => {
                   key={item.path}
                   type="button"
                   onClick={() => { setShowMoreMenu(false); navigate(item.path); }}
-                  className={`inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full text-xs font-medium transition-all ${
-                    active
+                  className={`inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full text-xs font-medium transition-all ${active
                       ? 'bg-[#0D0E10] text-white font-semibold'
                       : 'text-[#8B929A] hover:text-[#0D0E10]'
-                  }`}
+                    }`}
                 >
                   {item.label}
                   {active && <span className="w-1.5 h-1.5 rounded-full bg-[#5EF29A]" />}
@@ -777,15 +776,17 @@ export const Dashboard: React.FC<DashboardProps> = ({ onLogout, userRole }) => {
               <button
                 type="button"
                 onClick={() => setShowMoreMenu((prev) => !prev)}
-                className={`inline-flex items-center gap-1 px-3.5 py-1.5 rounded-full text-xs font-medium transition-all ${
-                  showMoreMenu ? 'bg-[#0D0E10] text-white font-semibold' : 'text-[#8B929A] hover:text-[#0D0E10]'
-                }`}
+                className={`inline-flex items-center gap-1 px-3.5 py-1.5 rounded-full text-xs font-medium transition-all ${showMoreMenu ? 'bg-[#0D0E10] text-white font-semibold' : 'text-[#8B929A] hover:text-[#0D0E10]'
+                  }`}
               >
                 More ▾
               </button>
               {showMoreMenu && (
                 <div className="absolute left-0 top-11 w-56 bg-white rounded-3xl border border-[rgba(13,14,16,0.06)] shadow-lg p-2 z-50 flex flex-col gap-0.5">
                   {[
+                    ...(userRole === UserRole.DOCTOR || userRole === UserRole.ADMIN
+                      ? [{ label: 'OPD Consultation Queue', path: '/dashboard/doctor' }]
+                      : []),
                     { label: 'Vitals Intake', path: '/dashboard/nurse' },
                     // { label: 'Triage Console', path: '/dashboard/nurse/triage' }, // hidden from UI
                     // { label: 'Leads Pipeline', path: '/dashboard/leads' }, // hidden from UI
@@ -795,7 +796,9 @@ export const Dashboard: React.FC<DashboardProps> = ({ onLogout, userRole }) => {
                     { label: 'Pending Files', path: '/dashboard/pending-files' },
                     // { label: 'Rooms & Admissions', path: '/dashboard/rooms' }, // hidden from UI
                     { label: 'Doctor Schedules', path: '/dashboard/schedules/view' },
-                    { label: 'Team Management', path: '/dashboard/team' },
+                    ...(currentUser?.is_clinic_admin || currentUser?.is_org_admin || userRole === UserRole.ADMIN
+                      ? [{ label: 'Team Management', path: '/dashboard/team' }]
+                      : []),
                   ].map((sub) => {
                     const isSubActive = location.pathname === sub.path;
                     return (
@@ -803,11 +806,10 @@ export const Dashboard: React.FC<DashboardProps> = ({ onLogout, userRole }) => {
                         key={sub.path}
                         type="button"
                         onClick={() => { setShowMoreMenu(false); navigate(sub.path); }}
-                        className={`w-full text-left px-3.5 py-2 rounded-2xl text-xs font-medium transition-colors flex items-center justify-between ${
-                          isSubActive
+                        className={`w-full text-left px-3.5 py-2 rounded-2xl text-xs font-medium transition-colors flex items-center justify-between ${isSubActive
                             ? 'bg-[#0D0E10] text-white font-semibold'
                             : 'text-[#0D0E10] hover:bg-[#F4F5F7]'
-                        }`}
+                          }`}
                       >
                         <span>{sub.label}</span>
                         {isSubActive && <span className="w-1.5 h-1.5 rounded-full bg-[#5EF29A]" />}
@@ -1050,23 +1052,23 @@ export const Dashboard: React.FC<DashboardProps> = ({ onLogout, userRole }) => {
                   userRole === UserRole.NURSE
                     ? 'Vitals intake, triage queue, and patient readiness.'
                     : userRole === UserRole.DOCTOR
-                    ? 'OPD consultation queue, lab reviews, and follow-ups.'
-                    : userRole === UserRole.FRONT_DESK
-                    ? 'Check-ins, walk-ins, and frontdesk billing.'
-                    : userRole === UserRole.CRO
-                    ? 'Lead pipeline, conversions, and follow-up outreach.'
-                    : 'Clinic-wide operations, patients, and revenue overview.'
+                      ? 'OPD consultation queue, lab reviews, and follow-ups.'
+                      : userRole === UserRole.FRONT_DESK
+                        ? 'Check-ins, walk-ins, and frontdesk billing.'
+                        : userRole === UserRole.CRO
+                          ? 'Lead pipeline, conversions, and follow-up outreach.'
+                          : 'Clinic-wide operations, patients, and revenue overview.'
                 }
                 primaryActionLabel={
                   userRole === UserRole.CRO
                     ? '+ Add Lead'
                     : userRole === UserRole.FRONT_DESK
-                    ? '+ Walk-In'
-                    : userRole === UserRole.DOCTOR
-                    ? 'Open Queue'
-                    : userRole === UserRole.NURSE
-                    ? 'Vitals Intake'
-                    : 'Open Billing'
+                      ? '+ Walk-In'
+                      : userRole === UserRole.DOCTOR
+                        ? 'Open Queue'
+                        : userRole === UserRole.NURSE
+                          ? 'Vitals Intake'
+                          : 'Open Billing'
                 }
                 onPrimaryAction={() => {
                   if (userRole === UserRole.CRO) setIsAddLeadModalOpen(true);
@@ -1078,17 +1080,17 @@ export const Dashboard: React.FC<DashboardProps> = ({ onLogout, userRole }) => {
                 kpis={
                   userRole === UserRole.CRO
                     ? [
-                        { label: 'Active Leads', value: leads.length, icon: 'users', tone: 'emerald' },
-                        { label: 'In CRO Queue', value: leadsInCROQueue, icon: 'activity', tone: 'sky' },
-                        { label: 'Converted Today', value: leadsConvertedToday, icon: 'calendar', tone: 'amber' },
-                        { label: 'Attention Flags', value: leads.filter((l: any) => l.status === 'Stalled').length, icon: 'alert', tone: 'rose' },
-                      ]
+                      { label: 'Active Leads', value: leads.length, icon: 'users', tone: 'emerald' },
+                      { label: 'In CRO Queue', value: leadsInCROQueue, icon: 'activity', tone: 'sky' },
+                      { label: 'Converted Today', value: leadsConvertedToday, icon: 'calendar', tone: 'amber' },
+                      { label: 'Attention Flags', value: leads.filter((l: any) => l.status === 'Stalled').length, icon: 'alert', tone: 'rose' },
+                    ]
                     : [
-                        { label: 'Patients Tracked', value: totalPatientsCount || appointments.length, icon: 'users', tone: 'emerald' },
-                        { label: 'Appointments', value: appointments.length, icon: 'calendar', tone: 'sky' },
-                        { label: 'Upcoming', value: upcomingAppointments.length, icon: 'file', tone: 'amber' },
-                        { label: 'Active Leads', value: leadsInCROQueue, icon: 'alert', tone: 'rose' },
-                      ]
+                      { label: 'Patients Tracked', value: totalPatientsCount || appointments.length, icon: 'users', tone: 'emerald' },
+                      { label: 'Appointments', value: appointments.length, icon: 'calendar', tone: 'sky' },
+                      { label: 'Upcoming', value: upcomingAppointments.length, icon: 'file', tone: 'amber' },
+                      { label: 'Active Leads', value: leadsInCROQueue, icon: 'alert', tone: 'rose' },
+                    ]
                 }
                 carouselTitle={
                   userRole === UserRole.CRO ? 'Leads Requiring Follow-up' : 'Requiring Review'
@@ -1097,30 +1099,30 @@ export const Dashboard: React.FC<DashboardProps> = ({ onLogout, userRole }) => {
                 carouselItems={
                   userRole === UserRole.CRO
                     ? leads.slice(0, 9).map((l: any) => ({
-                        id: l.id,
-                        title: l.name || 'Lead',
-                        subtitle: l.phone || l.source || 'Inquiry',
-                        tag: l.status || 'New',
-                        date: l.createdAt ? new Date(l.createdAt).toLocaleDateString() : 'Today',
-                        onClick: () => navigate('/dashboard/leads'),
-                      }))
+                      id: l.id,
+                      title: l.name || 'Lead',
+                      subtitle: l.phone || l.source || 'Inquiry',
+                      tag: l.status || 'New',
+                      date: l.createdAt ? new Date(l.createdAt).toLocaleDateString() : 'Today',
+                      onClick: () => navigate('/dashboard/leads'),
+                    }))
                     : (appointments.length > 0
-                        ? appointments.slice(0, 9).map((a: any) => ({
-                            id: a.id,
-                            title: a.patientName || 'Patient',
-                            subtitle: a.doctorName || a.type || 'OP Consultation',
-                            tag: a.status || 'Scheduled',
-                            date: a.date || 'Today',
-                            onClick: () => navigate('/dashboard/appointments'),
-                          }))
-                        : recentPatients.slice(0, 9).map((p: any) => ({
-                            id: p.id,
-                            title: p.full_name || p.name || 'Patient',
-                            subtitle: p.uhid || p.patient_uid || p.phone || 'Registered Patient',
-                            tag: p.status || 'Active',
-                            date: p.created_at ? new Date(p.created_at).toLocaleDateString() : 'Active',
-                            onClick: () => navigate('/dashboard/patients'),
-                          })))
+                      ? appointments.slice(0, 9).map((a: any) => ({
+                        id: a.id,
+                        title: a.patientName || 'Patient',
+                        subtitle: a.doctorName || a.type || 'OP Consultation',
+                        tag: a.status || 'Scheduled',
+                        date: a.date || 'Today',
+                        onClick: () => navigate('/dashboard/appointments'),
+                      }))
+                      : recentPatients.slice(0, 9).map((p: any) => ({
+                        id: p.id,
+                        title: p.full_name || p.name || 'Patient',
+                        subtitle: p.uhid || p.patient_uid || p.phone || 'Registered Patient',
+                        tag: p.status || 'Active',
+                        date: p.created_at ? new Date(p.created_at).toLocaleDateString() : 'Active',
+                        onClick: () => navigate('/dashboard/patients'),
+                      })))
                 }
                 onViewAllCarousel={() => navigate(userRole === UserRole.CRO ? '/dashboard/leads' : '/dashboard/appointments')}
                 chartTitle={userRole === UserRole.CRO ? 'Lead Pipeline Activity' : 'Clinic Activity'}
@@ -1142,19 +1144,19 @@ export const Dashboard: React.FC<DashboardProps> = ({ onLogout, userRole }) => {
                 onViewChartDetails={() => navigate(userRole === UserRole.CRO ? '/dashboard/leads' : '/dashboard/appointments')}
                 recentActivity={(appointments.length > 0
                   ? appointments.slice(0, 5).map((a: any, i: number) => ({
-                      id: a.id || String(i),
-                      title: `${a.patientName || 'Patient'} — ${a.type || 'OP Visit'}`,
-                      subtitle: a.doctorName || a.status || 'Scheduled',
-                      time: a.time || 'Today',
-                      critical: a.status === 'Urgent',
-                    }))
+                    id: a.id || String(i),
+                    title: `${a.patientName || 'Patient'} — ${a.type || 'OP Visit'}`,
+                    subtitle: a.doctorName || a.status || 'Scheduled',
+                    time: a.time || 'Today',
+                    critical: a.status === 'Urgent',
+                  }))
                   : recentPatients.slice(0, 5).map((p: any, i: number) => ({
-                      id: p.id || String(i),
-                      title: `${p.full_name || p.name || 'Patient'}`,
-                      subtitle: p.uhid || p.patient_uid || 'Patient record',
-                      time: p.created_at ? new Date(p.created_at).toLocaleDateString() : 'Recent',
-                      critical: false,
-                    })))}
+                    id: p.id || String(i),
+                    title: `${p.full_name || p.name || 'Patient'}`,
+                    subtitle: p.uhid || p.patient_uid || 'Patient record',
+                    time: p.created_at ? new Date(p.created_at).toLocaleDateString() : 'Recent',
+                    critical: false,
+                  })))}
                 criticalCount={appointments.filter((a: any) => a.status === 'Urgent').length}
                 aiInsightTitle={
                   userRole === UserRole.CRO
@@ -1240,9 +1242,13 @@ export const Dashboard: React.FC<DashboardProps> = ({ onLogout, userRole }) => {
               </div>
             } />
             <Route path="team" element={
-              <div className="bg-brand-surface rounded-lg shadow-2xs border border-brand-border overflow-hidden animate-slide-up h-full flex flex-col p-4 sm:p-6">
-                <TeamManagementView />
-              </div>
+              (currentUser?.is_clinic_admin || currentUser?.is_org_admin || userRole === UserRole.ADMIN) ? (
+                <div className="bg-brand-surface rounded-lg shadow-2xs border border-brand-border overflow-hidden animate-slide-up h-full flex flex-col p-4 sm:p-6">
+                  <TeamManagementView />
+                </div>
+              ) : (
+                <Navigate to="/dashboard" replace />
+              )
             } />
             <Route path="*" element={<Navigate to="/dashboard" replace />} />
           </Routes>
@@ -1286,14 +1292,18 @@ export const Dashboard: React.FC<DashboardProps> = ({ onLogout, userRole }) => {
         <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
           <ClinicRegistrationForm
             initialData={walkInInitialData}
+            registerOnly={true}
             onCancel={() => {
               setIsWalkInExpressOpen(false);
               setWalkInInitialData(undefined);
             }}
-            onSuccess={(patientId, appointmentId) => {
+            onSuccess={(patientId, _appointmentId, createdPatient) => {
               setIsWalkInExpressOpen(false);
               setWalkInInitialData(undefined);
               setRefreshTrigger(prev => prev + 1);
+              if (createdPatient || patientId) {
+                handlePatientSelect(createdPatient || { id: patientId });
+              }
             }}
           />
         </div>
@@ -1360,11 +1370,10 @@ export const Dashboard: React.FC<DashboardProps> = ({ onLogout, userRole }) => {
                 setIsMobileMenuOpen(false);
                 navigate(path);
               }}
-              className={`min-h-[44px] flex-1 flex flex-col items-center justify-center gap-0.5 rounded-2xl px-2 py-1 transition-all ${
-                active
+              className={`min-h-[44px] flex-1 flex flex-col items-center justify-center gap-0.5 rounded-2xl px-2 py-1 transition-all ${active
                   ? 'bg-[#0D0E10] text-white font-semibold'
                   : 'text-[#8B929A] hover:text-[#0D0E10]'
-              }`}
+                }`}
             >
               <Icon size={18} className={active ? 'text-[#5EF29A]' : ''} />
               <span className="text-[11px] leading-none">{label}</span>
@@ -1374,11 +1383,10 @@ export const Dashboard: React.FC<DashboardProps> = ({ onLogout, userRole }) => {
         <button
           type="button"
           onClick={() => setIsMobileMenuOpen((prev) => !prev)}
-          className={`min-h-[44px] flex-1 flex flex-col items-center justify-center gap-0.5 rounded-2xl px-2 py-1 transition-all ${
-            isMobileMenuOpen
+          className={`min-h-[44px] flex-1 flex flex-col items-center justify-center gap-0.5 rounded-2xl px-2 py-1 transition-all ${isMobileMenuOpen
               ? 'bg-[#0D0E10] text-white font-semibold'
               : 'text-[#8B929A] hover:text-[#0D0E10]'
-          }`}
+            }`}
         >
           {isMobileMenuOpen ? <X size={18} className="text-[#5EF29A]" /> : <Menu size={18} />}
           <span className="text-[11px] leading-none">More</span>

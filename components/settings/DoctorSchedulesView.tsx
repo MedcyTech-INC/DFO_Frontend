@@ -60,11 +60,10 @@ export const DoctorSchedulesView: React.FC<DoctorSchedulesViewProps> = ({ userRo
     const fetchDoctors = async () => {
       try {
         const res = await api.getDoctors();
-        if (res.success && res.data) {
-          setDoctors(res.data);
-          if (res.data.length > 0 && !selectedDoctorId) {
-            setSelectedDoctorId(res.data[0].id);
-          }
+        const docs = Array.isArray(res?.data) ? res.data : (Array.isArray(res) ? res : []);
+        setDoctors(docs);
+        if (docs.length > 0 && (!selectedDoctorId || !docs.some((d: any) => d.id === selectedDoctorId))) {
+          setSelectedDoctorId(docs[0].id);
         }
       } catch (error) {
         console.error("Failed to fetch doctors", error);
@@ -76,7 +75,7 @@ export const DoctorSchedulesView: React.FC<DoctorSchedulesViewProps> = ({ userRo
     } else {
       fetchDoctors();
     }
-  }, [userRole, currentUser]);
+  }, [userRole, currentUser?.id, currentUser?.clinic_id]);
 
   useEffect(() => {
     if (selectedDoctorId) {

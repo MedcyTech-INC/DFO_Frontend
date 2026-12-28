@@ -18,6 +18,8 @@ export interface MedicationItem {
 interface UnifiedConsultationPadProps {
     patientId: string;
     userRole?: string;
+    appointments?: any[];
+    initialAppointmentId?: string;
     existingNote?: string;
     historyNotes?: any[];
     onSaveComplete?: () => void;
@@ -68,6 +70,8 @@ const emptyMedication = (): MedicationItem => ({
 export const UnifiedConsultationPad: React.FC<UnifiedConsultationPadProps> = ({
     patientId,
     userRole,
+    appointments = [],
+    initialAppointmentId = '',
     existingNote = '',
     historyNotes = [],
     onSaveComplete,
@@ -83,7 +87,27 @@ export const UnifiedConsultationPad: React.FC<UnifiedConsultationPadProps> = ({
     const [medications, setMedications] = useState<MedicationItem[]>([emptyMedication()]);
     const [followUpDate, setFollowUpDate] = useState('');
     const [followUpReason, setFollowUpReason] = useState('');
+    const [selectedAppointmentId, setSelectedAppointmentId] = useState<string>(initialAppointmentId || '');
+    const [consultationDate, setConsultationDate] = useState<string>(() => new Date(Date.now() + 330 * 60000).toISOString().split('T')[0]);
     const [isOrderTreatmentOpen, setIsOrderTreatmentOpen] = useState(false);
+
+    useEffect(() => {
+        if (initialAppointmentId) {
+            setSelectedAppointmentId(initialAppointmentId);
+            return;
+        }
+        if (!selectedAppointmentId && appointments.length > 0) {
+            const istNow = new Date(Date.now() + 330 * 60000).toISOString().split('T')[0];
+            const activeToday = appointments.find((a: any) =>
+                (a.appointment_date || a.date) === istNow &&
+                ['In-Consultation', 'Checked-In', 'Arrived', 'Scheduled'].includes(a.status)
+            );
+            if (activeToday?.id) {
+                setSelectedAppointmentId(activeToday.id);
+                setConsultationDate(activeToday.appointment_date || activeToday.date || istNow);
+            }
+        }
+    }, [appointments, initialAppointmentId]);
     const [patientTreatments, setPatientTreatments] = useState<any[]>([]);
 
     const loadPatientTreatments = useCallback(() => {
@@ -166,13 +190,19 @@ export const UnifiedConsultationPad: React.FC<UnifiedConsultationPadProps> = ({
 
             // Save clinical note
             if (fullNote.trim()) {
-                await api.saveClinicalNote(patientId, fullNote);
+                const istToday = new Date(Date.now() + 330 * 60000).toISOString().split('T')[0];
+                const noteWithDate =
+                    consultationDate && consultationDate !== istToday
+                        ? `Consultation Date: ${consultationDate}\n${fullNote}`
+                        : fullNote;
+                await api.saveClinicalNote(patientId, noteWithDate, selectedAppointmentId || undefined);
             }
 
             // Save prescription if medications exist
             const validMeds = medications.filter(m => m.medication_name && m.dosage);
             if (validMeds.length > 0) {
                 await api.addPrescription({
+                    consultation_id: selectedAppointmentId || undefined,
                     patient_id: patientId,
                     clinical_notes: fullNote.trim(),
                     medications: validMeds,
@@ -256,6 +286,52 @@ export const UnifiedConsultationPad: React.FC<UnifiedConsultationPadProps> = ({
                 </div>
 
                 <div className="p-6 space-y-5">
+                    {/* Linked OP Visit / Appointment + Consultation Date */}
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                        <div className="md:col-span-2">
+                            <label className="flex items-center gap-1.5 text-xs font-bold text-brand-primary uppercase tracking-wider mb-2">
+                                <span className="w-1.5 h-1.5 rounded-full bg-brand-primary"></span>
+                                Linked OP Visit / Appointment
+                            </label>
+                            <select
+                                value={selectedAppointmentId}
+                                onChange={(e) => {
+                                    const nextId = e.target.value;
+                                    setSelectedAppointmentId(nextId);
+                                    const matched = appointments.find((a: any) => a.id === nextId);
+                                    if (matched) {
+                                        setConsultationDate(matched.appointment_date || matched.date || consultationDate);
+                                    }
+                                }}
+                                className="w-full px-4 py-2.5 rounded-xl border border-brand-border focus:border-brand-primary focus:ring-2 focus:ring-brand-primary/20 outline-none transition-all text-sm text-brand-textPrimary bg-brand-bg"
+                            >
+                                <option value="">General Note (No specific OP Visit)</option>
+                                {appointments.map((apt: any) => {
+                                    const dt = apt.appointment_date || apt.date || '';
+                                    const tm = String(apt.start_time || apt.time || '').slice(0, 5);
+                                    const doc = apt.doctor_name_snapshot || apt.doctorName || 'Doctor';
+                                    return (
+                                        <option key={apt.id} value={apt.id}>
+                                            {dt}{tm ? ` ${tm}` : ''} — {doc} ({apt.status || 'Scheduled'})
+                                        </option>
+                                    );
+                                })}
+                            </select>
+                        </div>
+                        <div>
+                            <label className="flex items-center gap-1.5 text-xs font-bold text-brand-primary uppercase tracking-wider mb-2">
+                                <span className="w-1.5 h-1.5 rounded-full bg-brand-primary"></span>
+                                Consultation Date
+                            </label>
+                            <input
+                                type="date"
+                                value={consultationDate}
+                                onChange={(e) => setConsultationDate(e.target.value)}
+                                className="w-full px-4 py-2.5 rounded-xl border border-brand-border focus:border-brand-primary focus:ring-2 focus:ring-brand-primary/20 outline-none transition-all text-sm text-brand-textPrimary bg-brand-bg"
+                            />
+                        </div>
+                    </div>
+
                     {/* Chief Complaint */}
                     <div className="relative">
                         <label className="flex items-center gap-1.5 text-xs font-bold text-brand-primary uppercase tracking-wider mb-2">
@@ -567,19 +643,31 @@ export const UnifiedConsultationPad: React.FC<UnifiedConsultationPadProps> = ({
                         <Activity size={16} className="mr-2 text-brand-primary" /> Past Consultation History
                     </h3>
                     <div className="space-y-3">
-                        {historyNotes.map((note: any, idx: number) => (
+                        {historyNotes.map((note: any, idx: number) => {
+                            const linkedAppt = note.appointment || appointments.find((a: any) => a.id === note.appointment_id);
+                            return (
                             <div key={note.id || idx} className="p-4 border border-brand-border rounded-xl bg-brand-bg/50">
-                                <div className="flex justify-between items-start mb-2">
-                                    <p className="text-xs font-bold text-brand-textPrimary">{note.doctor_name || 'Doctor'}</p>
+                                <div className="flex flex-wrap justify-between items-start gap-2 mb-2">
+                                    <div className="flex flex-wrap items-center gap-2">
+                                        <p className="text-xs font-bold text-brand-textPrimary">
+                                            {linkedAppt?.doctor_name_snapshot || linkedAppt?.doctorName || note.doctor_name || 'Clinical Note'}
+                                        </p>
+                                        {linkedAppt && (
+                                            <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-sky-50 text-sky-700 border border-sky-200">
+                                                OP: {linkedAppt.appointment_date || linkedAppt.date} {String(linkedAppt.start_time || linkedAppt.time || '').slice(0, 5)}
+                                            </span>
+                                        )}
+                                    </div>
                                     <span className="text-[10px] text-brand-textSecondary">
-                                        {note.created_at ? new Date(note.created_at).toLocaleDateString() : 'Unknown Date'}
+                                        {note.created_at ? new Date(note.created_at).toLocaleString() : 'Unknown Date'}
                                     </span>
                                 </div>
                                 <p className="text-xs text-brand-textSecondary whitespace-pre-line">
                                     {note.note || note.content}
                                 </p>
                             </div>
-                        ))}
+                            );
+                        })}
                     </div>
                 </div>
             )}

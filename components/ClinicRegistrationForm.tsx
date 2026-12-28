@@ -5,14 +5,17 @@ import toast from 'react-hot-toast';
 
 interface ClinicRegistrationFormProps {
   initialData?: any;
-  onSuccess: (patientId: string, appointmentId?: string) => void;
+  registerOnly?: boolean;
+  onSuccess: (patientId: string, appointmentId?: string, createdPatient?: any) => void;
   onCancel: () => void;
 }
 
-export const ClinicRegistrationForm: React.FC<ClinicRegistrationFormProps> = ({ initialData, onSuccess, onCancel }) => {
+export const ClinicRegistrationForm: React.FC<ClinicRegistrationFormProps> = ({ initialData, registerOnly = false, onSuccess, onCancel }) => {
   const [loading, setLoading] = useState(false);
   const [doctors, setDoctors] = useState<any[]>([]);
   const [successModalData, setSuccessModalData] = useState<any>(null);
+  const [createdPatientId, setCreatedPatientId] = useState<string | null>(null);
+  const [createdPatientRecord, setCreatedPatientRecord] = useState<any>(null);
   
   // Input Refs for Smart Auto-Focus
   const nameInputRef = useRef<HTMLInputElement>(null);
@@ -32,6 +35,7 @@ export const ClinicRegistrationForm: React.FC<ClinicRegistrationFormProps> = ({ 
   const [gender, setGender] = useState(initialData?.gender || '');
   const [maritalStatus, setMaritalStatus] = useState(initialData?.marital_status || initialData?.maritalStatus || '');
   const [bloodGroup, setBloodGroup] = useState(initialData?.bloodGroup || initialData?.blood_group || '');
+  const [aadhar, setAadhar] = useState(initialData?.aadhar || '');
   const [address, setAddress] = useState(initialData?.address || initialData?.location || '');
 
   // Emergency / Kin
@@ -138,28 +142,35 @@ export const ClinicRegistrationForm: React.FC<ClinicRegistrationFormProps> = ({ 
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!name && !useExistingPatient) {
-      toast.error("Please enter the patient's full name.");
+    if ((!name || name.replace(/[^a-zA-Z]/g, '').length < 3) && !useExistingPatient) {
+      toast.error("Patient name must be at least 3 letters.");
       return;
     }
-    if (!mobile && !useExistingPatient) {
-      toast.error("Please enter a mobile contact number.");
+    const cleanMobileDigits = String(mobile || '').replace(/\D/g, '');
+    if ((!cleanMobileDigits || !/^\d{10}$/.test(cleanMobileDigits) || /^0{10}$/.test(cleanMobileDigits)) && !useExistingPatient) {
+      toast.error("Please enter a valid 10-digit mobile number.");
       return;
     }
-    if (!doctorId) {
+    const cleanAadharDigits = String(aadhar || '').replace(/\D/g, '');
+    if ((!cleanAadharDigits || !/^\d{12}$/.test(cleanAadharDigits) || /^0{12}$/.test(cleanAadharDigits)) && !useExistingPatient) {
+      toast.error("Please enter a valid 12-digit Aadhar number.");
+      return;
+    }
+    if (!registerOnly && !doctorId) {
       toast.error("Please assign a consultation doctor.");
       return;
     }
-    if (!visitReason) {
+    if (!registerOnly && !visitReason) {
       toast.error("Please enter the visit reason / handoff notes.");
       return;
     }
 
     setLoading(true);
     try {
-      let finalPatientId = duplicateMatch?.id || duplicateMatch?.patientId;
+      let finalPatientId = createdPatientId || duplicateMatch?.id || duplicateMatch?.patientId;
+      let latestPatientObj = createdPatientRecord || duplicateMatch;
 
-      if (!useExistingPatient || !finalPatientId) {
+      if ((!useExistingPatient && !createdPatientId) || !finalPatientId) {
         // Create or Convert Lead to New Patient
         const patientPayload = {
           name: name.trim(),
@@ -170,12 +181,21 @@ export const ClinicRegistrationForm: React.FC<ClinicRegistrationFormProps> = ({ 
           gender: gender || undefined,
           marital_status: maritalStatus || undefined,
           blood_group: bloodGroup || undefined,
+          aadhar: cleanAadharDigits || undefined,
           address: address.trim() || undefined,
           kin_name: kinName.trim() || undefined,
           kin_relation: kinRelation || undefined,
           kin_phone: kinPhone.trim() || undefined,
           source: source,
           referral_doctor: referralDoctor.trim() || undefined,
+          ...(doctorId
+            ? {
+                treatment_doctor:
+                  doctors.find((d) => (d.id || d.doctorId) === doctorId)?.name ||
+                  doctors.find((d) => (d.id || d.doctorId) === doctorId)?.user?.name ||
+                  undefined,
+              }
+            : {}),
         };
         
         try {
@@ -196,6 +216,17 @@ export const ClinicRegistrationForm: React.FC<ClinicRegistrationFormProps> = ({ 
             throw new Error("Patient ID not returned from creation.");
           }
           finalPatientId = newPatientId;
+          latestPatientObj = patientRes?.data || {
+            id: newPatientId,
+            name: name.trim(),
+            mobile: mobile.trim(),
+            email: email.trim() || undefined,
+            dob: dob || undefined,
+            age: age ? parseInt(age) : undefined,
+            gender: gender || undefined,
+          };
+          setCreatedPatientId(newPatientId);
+          setCreatedPatientRecord(latestPatientObj);
           
           if (patientRes?.generatedPin) {
             toast.success(`Patient Registered! Security PIN: ${patientRes.generatedPin}`, { duration: 6000 });
@@ -203,8 +234,13 @@ export const ClinicRegistrationForm: React.FC<ClinicRegistrationFormProps> = ({ 
             toast.success("Patient registered successfully!");
           }
         } catch (patientErr: any) {
-          throw new Error(patientErr?.message || "Failed to save patient record.");
+          throw patientErr;
         }
+      }
+
+      if (registerOnly) {
+        onSuccess(finalPatientId, undefined, latestPatientObj);
+        return;
       }
 
       // Check-In Walk-In Appointment / Queue
@@ -238,7 +274,9 @@ export const ClinicRegistrationForm: React.FC<ClinicRegistrationFormProps> = ({ 
       });
 
     } catch (err: any) {
-      toast.error(err?.message || "Registration failed. Please try again.");
+      if (err?.name !== 'ApiError') {
+        toast.error(err?.message || "Registration failed. Please try again.");
+      }
     } finally {
       setLoading(false);
     }
@@ -381,7 +419,7 @@ export const ClinicRegistrationForm: React.FC<ClinicRegistrationFormProps> = ({ 
                     <Phone size={14} className="absolute left-3 top-3.5 text-brand-textSecondary" />
                     <input 
                       ref={mobileInputRef}
-                      type="tel" required value={mobile} onChange={e => setMobile(e.target.value)} 
+                      type="tel" required maxLength={10} value={mobile} onChange={e => setMobile(e.target.value.replace(/\D/g, '').slice(0, 10))} 
                       className="w-full bg-brand-bg border border-brand-border rounded-lg pl-9 pr-4 py-2.5 text-sm outline-none focus:border-brand-primary focus:ring-1 focus:ring-brand-primary font-medium" 
                       placeholder="10-digit mobile number" 
                     />
@@ -400,12 +438,21 @@ export const ClinicRegistrationForm: React.FC<ClinicRegistrationFormProps> = ({ 
                   <div className="relative">
                     <Calendar size={14} className="absolute left-3 top-3.5 text-brand-textSecondary" />
                     <input 
-                      type="date" value={dob} onChange={e => {
-                        setDob(e.target.value);
-                        if (e.target.value) {
-                          const diff = Date.now() - new Date(e.target.value).getTime();
-                          const calculatedAge = Math.abs(new Date(diff).getUTCFullYear() - 1970);
-                          setAge(calculatedAge.toString());
+                      type="date"
+                      max={new Date().toISOString().split('T')[0]}
+                      value={dob}
+                      onChange={e => {
+                        const val = e.target.value;
+                        setDob(val);
+                        if (val) {
+                          const birth = new Date(val);
+                          const today = new Date();
+                          let calculatedAge = today.getFullYear() - birth.getFullYear();
+                          const m = today.getMonth() - birth.getMonth();
+                          if (m < 0 || (m === 0 && today.getDate() < birth.getDate())) {
+                            calculatedAge--;
+                          }
+                          setAge(Math.max(0, calculatedAge).toString());
                         }
                       }} 
                       className="w-full bg-brand-bg border border-brand-border rounded-lg pl-9 pr-4 py-2.5 text-sm outline-none focus:border-brand-primary" 
@@ -415,7 +462,10 @@ export const ClinicRegistrationForm: React.FC<ClinicRegistrationFormProps> = ({ 
                 <div>
                   <label className="block text-xs font-bold text-brand-textSecondary mb-1.5">Age</label>
                   <input 
-                    type="number" min="0" max="120" value={age} onChange={e => setAge(e.target.value)} 
+                    type="number" min="0" max="120" value={age} onChange={e => {
+                      setAge(e.target.value);
+                      if (dob) setDob('');
+                    }} 
                     className="w-full bg-brand-bg border border-brand-border rounded-lg px-4 py-2.5 text-sm outline-none focus:border-brand-primary" 
                     placeholder="e.g. 30" 
                   />
@@ -461,6 +511,18 @@ export const ClinicRegistrationForm: React.FC<ClinicRegistrationFormProps> = ({ 
                     <option value="AB+">AB+</option>
                     <option value="AB-">AB-</option>
                   </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-brand-textSecondary mb-1.5">Aadhar Number *</label>
+                  <input 
+                    type="text"
+                    required={!useExistingPatient}
+                    maxLength={12}
+                    value={aadhar}
+                    onChange={e => setAadhar(e.target.value.replace(/\D/g, '').slice(0, 12))}
+                    className="w-full bg-brand-bg border border-brand-border rounded-lg px-4 py-2.5 text-sm outline-none focus:border-brand-primary font-mono"
+                    placeholder="12-digit Aadhar Number"
+                  />
                 </div>
                 <div className="md:col-span-2">
                   <label className="block text-xs font-bold text-brand-textSecondary mb-1.5">Full Address</label>
@@ -513,7 +575,7 @@ export const ClinicRegistrationForm: React.FC<ClinicRegistrationFormProps> = ({ 
                 <div>
                   <label className="block text-xs font-bold text-brand-textSecondary mb-1.5">Kin Mobile</label>
                   <input 
-                    type="tel" value={kinPhone} onChange={e => setKinPhone(e.target.value)} 
+                    type="tel" maxLength={10} value={kinPhone} onChange={e => setKinPhone(e.target.value.replace(/\D/g, '').slice(0, 10))} 
                     className="w-full bg-brand-bg border border-brand-border rounded-lg px-4 py-2.5 text-sm outline-none focus:border-brand-primary" 
                     placeholder="10-digit number" 
                   />
@@ -550,11 +612,13 @@ export const ClinicRegistrationForm: React.FC<ClinicRegistrationFormProps> = ({ 
                 />
               </div>
               <div>
-                <label className="block text-xs font-bold text-brand-textSecondary mb-1.5">Assigned Consultation Doctor *</label>
+                <label className="block text-xs font-bold text-brand-textSecondary mb-1.5">
+                  Assigned Consultation Doctor {!registerOnly && '*'}
+                </label>
                 <div className="relative">
                   <Stethoscope size={14} className="absolute left-3 top-3.5 text-brand-textSecondary" />
                   <select 
-                    required value={doctorId} onChange={e => setDoctorId(e.target.value)} 
+                    required={!registerOnly} value={doctorId} onChange={e => setDoctorId(e.target.value)} 
                     className="w-full bg-brand-bg border border-brand-border rounded-lg pl-9 pr-4 py-2.5 text-sm outline-none focus:border-brand-primary focus:ring-1 focus:ring-brand-primary"
                   >
                     <option value="">-- Select Doctor --</option>
@@ -566,6 +630,7 @@ export const ClinicRegistrationForm: React.FC<ClinicRegistrationFormProps> = ({ 
                   </select>
                 </div>
               </div>
+              {!registerOnly && (
               <div className="md:col-span-2">
                 <label className="block text-xs font-bold text-brand-textSecondary mb-1.5">Visit Reason / Handoff Notes *</label>
                 <textarea 
@@ -575,6 +640,7 @@ export const ClinicRegistrationForm: React.FC<ClinicRegistrationFormProps> = ({ 
                   placeholder="Enter the primary reason for the visit (e.g. Fever for 3 days, follow-up). This will be sent directly to the doctor's active consultation queue." 
                 />
               </div>
+              )}
             </div>
           </div>
         </form>
@@ -592,7 +658,7 @@ export const ClinicRegistrationForm: React.FC<ClinicRegistrationFormProps> = ({ 
           type="submit" form="clinic-registration-form" disabled={loading}
           className="px-8 py-2.5 text-sm font-bold text-white bg-brand-primary hover:bg-brand-secondary rounded-xl shadow-lg transition-all active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2"
         >
-          {loading ? 'Registering...' : <><CheckCircle size={18} /> Register & Check-In</>}
+          {loading ? 'Registering...' : <><CheckCircle size={18} /> {registerOnly ? 'Register Patient' : 'Register & Check-In'}</>}
         </button>
       </div>
     </div>

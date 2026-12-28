@@ -212,34 +212,37 @@ export const BookAppointmentModal: React.FC<BookAppointmentModalProps> = ({ isOp
             const dayOfWeek = selectedDate.getDay();
 
             if (doctorSchedules.length > 0) {
-                const shiftForDay = doctorSchedules.find(s => s.day_of_week === dayOfWeek);
+                const shiftsForDay = doctorSchedules.filter(s => s.day_of_week === dayOfWeek && s.is_active !== false);
                 
-                if (!shiftForDay) {
+                if (shiftsForDay.length === 0) {
                     toast.error(`${formData.consultant} is not available on ${selectedDate.toLocaleDateString('en-US', { weekday: 'long' })}s.`);
                     setFormData(prev => ({ ...prev, date: '', time: '' }));
                     setAvailableTimeSlots([]);
                     return;
                 }
 
-                // Generate slots based on shift
-                const slots: string[] = [];
+                // Generate slots across all active shifts for the day (deduplicated & sorted)
+                const slotSet = new Set<string>();
                 const parseTime = (t: string) => {
                     const [h, m2] = t.split(':').map(Number);
                     return h * 60 + m2;
                 };
 
-                let currentMinutes = parseTime(shiftForDay.start_time);
-                const endMinutes = parseTime(shiftForDay.end_time);
-                const duration = shiftForDay.slot_duration_minutes || 15;
+                for (const shift of shiftsForDay) {
+                    let currentMinutes = parseTime(shift.start_time);
+                    const endMinutes = parseTime(shift.end_time);
+                    const duration = shift.slot_duration_minutes || 15;
 
-                while (currentMinutes + duration <= endMinutes) {
-                    const h = Math.floor(currentMinutes / 60);
-                    const m2 = currentMinutes % 60;
-                    const formattedTime = `${String(h).padStart(2, '0')}:${String(m2).padStart(2, '0')}`;
-                    slots.push(formattedTime);
-                    currentMinutes += duration;
+                    while (currentMinutes + duration <= endMinutes) {
+                        const h = Math.floor(currentMinutes / 60);
+                        const m2 = currentMinutes % 60;
+                        const formattedTime = `${String(h).padStart(2, '0')}:${String(m2).padStart(2, '0')}`;
+                        slotSet.add(formattedTime);
+                        currentMinutes += duration;
+                    }
                 }
-                
+
+                const slots = Array.from(slotSet).sort();
                 setAvailableTimeSlots(slots);
                 
                 // Fetch existing appointments to block taken slots
@@ -517,32 +520,6 @@ export const BookAppointmentModal: React.FC<BookAppointmentModalProps> = ({ isOp
 
                                 <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                                     <div>
-                                        <label className="text-xs font-bold text-brand-textSecondary uppercase ml-1 block mb-1">Date</label>
-                                        <input type="date" name="date" value={formData.date} onChange={handleChange} className="w-full bg-brand-bg border border-brand-border rounded-lg py-2.5 px-3 text-sm text-brand-textPrimary outline-none focus:border-brand-primary transition-all" required />
-                                    </div>
-                                    <div>
-                                        <label className="text-xs font-bold text-brand-textSecondary uppercase ml-1 block mb-1">Time</label>
-                                        <select name="time" value={formData.time} onChange={handleChange} className="w-full bg-brand-bg border border-brand-border rounded-lg py-2.5 px-3 text-sm text-brand-textPrimary outline-none focus:border-brand-primary transition-all" required disabled={!formData.consultant || !formData.date || isFetchingSlots}>
-                                            <option value="">{isFetchingSlots ? 'Loading slots...' : 'Select Time'}</option>
-                                            {availableTimeSlots.map(slot => {
-                                                const isBooked = bookedSlots.includes(slot);
-                                                // Convert 24h slot to 12h format for display
-                                                const [h, m] = slot.split(':').map(Number);
-                                                const ampm = h >= 12 ? 'PM' : 'AM';
-                                                const h12 = h % 12 || 12;
-                                                const displaySlot = `${h12}:${String(m).padStart(2, '0')} ${ampm}`;
-                                                return (
-                                                    <option key={slot} value={slot} disabled={isBooked}>
-                                                        {displaySlot} {isBooked ? '(Booked)' : ''}
-                                                    </option>
-                                                );
-                                            })}
-                                        </select>
-                                    </div>
-                                </div>
-
-                                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                                    <div>
                                         <label className="text-xs font-bold text-brand-textSecondary uppercase ml-1 block mb-1">Consultant</label>
                                         <select
                                             name="consultant"
@@ -566,6 +543,44 @@ export const BookAppointmentModal: React.FC<BookAppointmentModalProps> = ({ isOp
                                     <div>
                                         <label className="text-xs font-bold text-brand-textSecondary uppercase ml-1 block mb-1">Speciality</label>
                                         <input name="speciality" value={formData.speciality} onChange={handleChange} className="w-full bg-brand-bg border border-brand-border rounded-lg py-2.5 px-3 text-sm text-brand-textPrimary outline-none focus:border-brand-primary transition-all" />
+                                    </div>
+                                </div>
+
+                                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                                    <div>
+                                        <label className="text-xs font-bold text-brand-textSecondary uppercase ml-1 block mb-1">Date</label>
+                                        <input
+                                            type="date"
+                                            name="date"
+                                            min={new Date(Date.now() + 330 * 60000).toISOString().split('T')[0]}
+                                            value={formData.date}
+                                            onChange={handleChange}
+                                            className="w-full bg-brand-bg border border-brand-border rounded-lg py-2.5 px-3 text-sm text-brand-textPrimary outline-none focus:border-brand-primary transition-all"
+                                            required
+                                        />
+                                    </div>
+                                    <div>
+                                        <label className="text-xs font-bold text-brand-textSecondary uppercase ml-1 block mb-1">Time</label>
+                                        <select name="time" value={formData.time} onChange={handleChange} className="w-full bg-brand-bg border border-brand-border rounded-lg py-2.5 px-3 text-sm text-brand-textPrimary outline-none focus:border-brand-primary transition-all" required disabled={!formData.consultant || !formData.date || isFetchingSlots}>
+                                            <option value="">{!formData.consultant ? 'Select Doctor first' : isFetchingSlots ? 'Loading slots...' : 'Select Time'}</option>
+                                            {availableTimeSlots.map(slot => {
+                                                const isBooked = bookedSlots.includes(slot);
+                                                const istNow = new Date(Date.now() + 330 * 60000);
+                                                const istToday = istNow.toISOString().split('T')[0];
+                                                const istTime = istNow.toISOString().split('T')[1].slice(0, 5);
+                                                const isPast = formData.date === istToday && slot < istTime;
+                                                // Convert 24h slot to 12h format for display
+                                                const [h, m] = slot.split(':').map(Number);
+                                                const ampm = h >= 12 ? 'PM' : 'AM';
+                                                const h12 = h % 12 || 12;
+                                                const displaySlot = `${h12}:${String(m).padStart(2, '0')} ${ampm}`;
+                                                return (
+                                                    <option key={slot} value={slot} disabled={isBooked || isPast}>
+                                                        {displaySlot} {isBooked ? '(Booked)' : isPast ? '(Past)' : ''}
+                                                    </option>
+                                                );
+                                            })}
+                                        </select>
                                     </div>
                                 </div>
 

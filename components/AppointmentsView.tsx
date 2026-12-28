@@ -674,7 +674,7 @@ export const AppointmentsView: React.FC<AppointmentsViewProps> = ({ userRole }) 
                 doctorId: doctorId,
                 time: formData.time,
                 date: formData.date,
-                type: formData.speciality || 'Visit',
+                type: safeType === 'Consultation' ? 'OP Consultation' : safeType,
                 status: 'Scheduled',
             };
             setAppointments(prev => [...prev, newApt]);
@@ -1417,6 +1417,20 @@ export const AppointmentsView: React.FC<AppointmentsViewProps> = ({ userRole }) 
                     const ts = getTypeStyle(apt.type);
                     const initials = getInitials(apt.patientName);
                     const ac = avatarColor(apt.patientName);
+                    const normalizedStatus = (apt.status || '').toLowerCase();
+                    const isFinalized = ['completed', 'canceled', 'cancelled', 'no show'].includes(normalizedStatus);
+                    const statusBadgeClass =
+                        normalizedStatus === 'completed'
+                            ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                            : normalizedStatus === 'no show'
+                                ? 'bg-amber-50 text-amber-700 border-amber-200'
+                                : 'bg-rose-50 text-rose-700 border-rose-200';
+                    const statusLabel =
+                        normalizedStatus === 'completed'
+                            ? 'Consultation Completed'
+                            : normalizedStatus === 'no show'
+                                ? 'No Show'
+                                : 'Appointment Canceled';
 
                     return (
                         <div className="flex flex-col h-full">
@@ -1443,6 +1457,11 @@ export const AppointmentsView: React.FC<AppointmentsViewProps> = ({ userRole }) 
                                             )}
                                             <div className="flex items-center gap-2 mt-1">
                                                 {(apt as any).sex && <span className="text-[10px] font-semibold text-slate-500 bg-slate-100 px-1.5 py-0.5 rounded-md">{(apt as any).sex}</span>}
+                                                {isFinalized && (
+                                                    <span className={`text-[10px] font-bold px-2 py-0.5 rounded-md border ${statusBadgeClass}`}>
+                                                        {statusLabel}
+                                                    </span>
+                                                )}
                                             </div>
                                         </div>
                                     </div>
@@ -1540,26 +1559,44 @@ export const AppointmentsView: React.FC<AppointmentsViewProps> = ({ userRole }) 
 
                             {/* Action Buttons */}
                             <div className="px-4 py-3 border-t border-slate-100 flex flex-col gap-2 shrink-0">
-                                <button
-                                    onClick={handleRescheduleInit}
-                                    className="w-full flex items-center justify-center gap-2 py-2 rounded-xl bg-brand-primary text-white text-xs font-bold shadow hover:bg-brand-primaryDark transition-colors">
-                                    <CalendarCheck size={13} /> Reschedule
-                                </button>
-                                <button
-                                    onClick={(e) => { handleAppointmentClick(e, apt); }}
-                                    className="w-full flex items-center justify-center gap-2 py-2 rounded-xl border border-slate-200 text-slate-600 text-xs font-semibold hover:bg-slate-50 transition-colors">
-                                    <Edit3 size={13} /> Edit Appointment
-                                </button>
-                                <button
-                                    onClick={handleCheckIn}
-                                    className="w-full flex items-center justify-center gap-2 py-2 rounded-xl border border-slate-200 text-slate-600 text-xs font-semibold hover:bg-slate-50 transition-colors">
-                                    <CheckCircle2 size={13} className="text-emerald-500" /> Mark as Completed
-                                </button>
-                                <button
-                                    onClick={handleCancel}
-                                    className="w-full flex items-center justify-center gap-2 py-2 rounded-xl border border-rose-200 text-rose-600 text-xs font-semibold hover:bg-rose-50 transition-colors">
-                                    <Trash2 size={13} /> Cancel Appointment
-                                </button>
+                                {isFinalized ? (
+                                    <>
+                                        <div className={`w-full flex items-center justify-center gap-2 py-2 rounded-xl border text-xs font-bold ${statusBadgeClass}`}>
+                                            <CheckCircle2 size={14} />
+                                            <span>{statusLabel}</span>
+                                        </div>
+                                        {apt.patientId && (
+                                            <button
+                                                onClick={() => setViewingPatientProfile(apt.patientId!)}
+                                                className="w-full flex items-center justify-center gap-2 py-2 rounded-xl border border-slate-200 text-slate-700 text-xs font-semibold hover:bg-slate-50 transition-colors">
+                                                View Patient Profile
+                                            </button>
+                                        )}
+                                    </>
+                                ) : (
+                                    <>
+                                        <button
+                                            onClick={handleRescheduleInit}
+                                            className="w-full flex items-center justify-center gap-2 py-2 rounded-xl bg-brand-primary text-white text-xs font-bold shadow hover:bg-brand-primaryDark transition-colors">
+                                            <CalendarCheck size={13} /> Reschedule
+                                        </button>
+                                        <button
+                                            onClick={(e) => { handleAppointmentClick(e, apt); }}
+                                            className="w-full flex items-center justify-center gap-2 py-2 rounded-xl border border-slate-200 text-slate-600 text-xs font-semibold hover:bg-slate-50 transition-colors">
+                                            <Edit3 size={13} /> Edit Appointment
+                                        </button>
+                                        <button
+                                            onClick={handleCheckIn}
+                                            className="w-full flex items-center justify-center gap-2 py-2 rounded-xl border border-slate-200 text-slate-600 text-xs font-semibold hover:bg-slate-50 transition-colors">
+                                            <CheckCircle2 size={13} className="text-emerald-500" /> Mark as Completed
+                                        </button>
+                                        <button
+                                            onClick={handleCancel}
+                                            className="w-full flex items-center justify-center gap-2 py-2 rounded-xl border border-rose-200 text-rose-600 text-xs font-semibold hover:bg-rose-50 transition-colors">
+                                            <Trash2 size={13} /> Cancel Appointment
+                                        </button>
+                                    </>
+                                )}
                             </div>
 
                         </div>
