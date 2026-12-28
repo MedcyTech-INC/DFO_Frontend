@@ -396,11 +396,16 @@ export const RoleDashboardShell: React.FC<RoleDashboardProps> = ({
                             return tokens.some((t) => pName.includes(t));
                         })
                         : [];
-                    const targetRows = matchedRows.length > 0 ? matchedRows : rows;
+                    const targetRows = (matchedRows.length > 0 ? matchedRows : rows).filter(
+                        (r) => String(r.status || '').toLowerCase() !== 'void',
+                    );
                     const totalAmount = targetRows.reduce((s, r) => s + getAmt(r), 0);
-                    const paidAmount = targetRows
-                        .filter((r) => String(r.status || '').toLowerCase() === 'paid')
-                        .reduce((s, r) => s + getAmt(r), 0);
+                    const paidAmount = targetRows.reduce((s, r) => {
+                        const rowTotal = getAmt(r);
+                        const rawPaid = Number(r.paid_amount ?? r.paidAmount ?? 0);
+                        if (rawPaid > 0) return s + Math.min(rowTotal > 0 ? rowTotal : rawPaid, rawPaid);
+                        return s + (String(r.status || '').toLowerCase() === 'paid' ? rowTotal : 0);
+                    }, 0);
                     const dueAmount = Math.max(0, totalAmount - paidAmount);
                     replyText = matchedRows.length > 0
                         ? `${matchedRows[0].patient_name || matchedRows[0].patientName}: ${matchedRows.length} bill(s) | Total: ₹${totalAmount.toLocaleString()} | Paid: ₹${paidAmount.toLocaleString()} | Due: ₹${dueAmount.toLocaleString()}.`

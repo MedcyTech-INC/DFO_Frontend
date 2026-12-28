@@ -3,6 +3,7 @@ import {
     AlertTriangle,
     Check,
     Download,
+    Receipt,
     Terminal,
     Plus,
     RotateCcw,
@@ -14,10 +15,12 @@ import {
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import toast from 'react-hot-toast';
-import { billingApi, BillingGridMutation, BillingRow, CatalogItem } from '../services/billingApi';
+import { billingApi, BillingDoctor, BillingGridMutation, BillingPayment, BillingRow, CatalogItem } from '../services/billingApi';
 import { api } from '../services/api';
 import { OrgCatalogModal } from './OrgCatalogModal';
 import { ImportPreviewModal } from './ImportPreviewModal';
+import { BillPaymentsModal } from './BillPaymentsModal';
+import { BillingRevenuePanel } from './BillingRevenuePanel';
 
 const EMPTY_ROW = (): BillingRow => ({
     tempId: `tmp-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
@@ -40,17 +43,51 @@ function computeTotal(row: BillingRow): number {
     return Math.round(qty * price * (1 - disc / 100) * (1 + tax / 100) * 100) / 100;
 }
 
+function computeEffectivePaid(row: BillingRow): number {
+    if (row.status === 'void') return 0;
+    const total = computeTotal(row);
+    const rawPaid = Number(row.paid_amount || 0);
+    if (rawPaid > 0) return Math.min(total > 0 ? total : rawPaid, Math.round(rawPaid * 100) / 100);
+    if (row.status === 'paid' && total > 0) return total;
+    return 0;
+}
+
+function computeBalanceDue(row: BillingRow): number {
+    if (row.status === 'void') return 0;
+    return Math.max(0, Math.round((computeTotal(row) - computeEffectivePaid(row)) * 100) / 100);
+}
+
+function getStatusBadgeClass(status: string): string {
+    if (status === 'paid') return 'bg-emerald-50 text-emerald-700';
+    if (status === 'partial') return 'bg-amber-50 text-amber-800';
+    if (status === 'void') return 'bg-slate-100 text-slate-500';
+    return 'bg-rose-50 text-rose-700';
+}
+
 export const BillingLedgerView: React.FC = () => {
     const [isLedgerModalOpen, setIsLedgerModalOpen] = useState(false);
     const [isOrgCatalogOpen, setIsOrgCatalogOpen] = useState(false);
     const [isNewSheetOnly, setIsNewSheetOnly] = useState(false);
+    const [activeView, setActiveView] = useState<'ledger' | 'revenue'>('ledger');
+    const [doctors, setDoctors] = useState<BillingDoctor[]>([]);
+    const [doctorFilter, setDoctorFilter] = useState<string>('all');
+    const [paymentModalBill, setPaymentModalBill] = useState<BillingRow | null>(null);
+    const [modalPayments, setModalPayments] = useState<Array<BillingPayment & { invoice_number?: string; service_name?: string }>>([]);
+    const [modalPaymentsLoading, setModalPaymentsLoading] = useState<boolean>(false);
+    const [modalPaymentsRefreshKey, setModalPaymentsRefreshKey] = useState<number>(0);
 
-    const isOrgAdmin = (() => {
+    const { isOrgAdmin, canRefund } = (() => {
         try {
             const u = JSON.parse(localStorage.getItem('user') || 'null');
-            return Boolean(u?.is_org_admin);
+            const orgAdmin = Boolean(u?.is_org_admin);
+            const refundAllowed =
+                orgAdmin ||
+                Boolean(u?.is_clinic_admin) ||
+                Boolean(u?.is_super_admin) ||
+                String(u?.role || '').toLowerCase() === 'admin';
+            return { isOrgAdmin: orgAdmin, canRefund: refundAllowed };
         } catch {
-            return false;
+            return { isOrgAdmin: false, canRefund: false };
         }
     })();
     const [focusedPatientName, setFocusedPatientName] = useState<string | null>(null);
@@ -94,7 +131,7 @@ export const BillingLedgerView: React.FC = () => {
 
     useEffect(() => {
         setCurrentPage(1);
-    }, [patientSearch, selectedPatientId, statusFilter, modeFilter, categoryFilter, selectedMonth]);
+    }, [patientSearch, selectedPatientId, statusFilter, modeFilter, categoryFilter, doctorFilter, selectedMonth]);
     const [showPatientDropdown, setShowPatientDropdown] = useState<boolean>(false);
     const [catalog, setCatalog] = useState<CatalogItem[]>([]);
     const [opPatients, setOpPatients] = useState<{ id: string; name: string; uhid?: string; branch_code?: string; mobile?: string; email?: string; gender?: string; age?: string | number; area?: string; city?: string }[]>([]);
@@ -117,13 +154,14 @@ export const BillingLedgerView: React.FC = () => {
     const chatInputRef = useRef<HTMLInputElement>(null);
     const importInputRef = useRef<HTMLInputElement>(null);
 
-    const loadLedger = useCallback(async (status = statusFilter, month = selectedMonth, search = debouncedSearch) => {
+    const loadLedger = useCallback(async (status = statusFilter, month = selectedMonth, search = debouncedSearch, doctor = doctorFilter) => {
         try {
             const res = await billingApi.getLedger({
                 status,
                 scope: isOrgAdmin ? 'org' : 'branch',
                 month,
                 search: search || undefined,
+                doctor_id: doctor !== 'all' ? doctor : undefined,
             });
             if (res.success && res.data.length > 0) {
                 setRows(res.data);
@@ -133,14 +171,17 @@ export const BillingLedgerView: React.FC = () => {
         } catch {
             setRows([]);
         }
-    }, [statusFilter, selectedMonth, debouncedSearch, isOrgAdmin]);
+    }, [statusFilter, selectedMonth, debouncedSearch, doctorFilter, isOrgAdmin]);
 
     useEffect(() => {
         loadLedger();
         billingApi.getCatalog().then((res) => {
             if (res.success) setCatalog(res.data);
         }).catch(() => { });
-    }, [loadLedger]);
+        billingApi.getDoctors(isOrgAdmin ? 'org' : 'branch').then((res) => {
+            if (res.success && Array.isArray(res.data)) setDoctors(res.data);
+        }).catch(() => { });
+    }, [loadLedger, isOrgAdmin]);
 
     useEffect(() => {
         const activeQuery = (modalPatientSearch || patientSearch || '').replace(/\s*\[[^\]]+\]\s*$/, '').replace(/\s*\([^)]+\)\s*$/, '').trim();
@@ -343,7 +384,24 @@ export const BillingLedgerView: React.FC = () => {
                     updated.category = match.category;
                 }
             }
-            updated.line_total = computeTotal(updated);
+            if (field === 'doctor_id') {
+                const doc = doctors.find((d) => d.id === String(value));
+                updated.doctor_name = doc?.name || null;
+            }
+            const total = computeTotal(updated);
+            updated.line_total = total;
+            if (field === 'status') {
+                if (safeValue === 'paid') updated.paid_amount = total;
+                else if (safeValue === 'unpaid' || safeValue === 'void') updated.paid_amount = 0;
+            }
+            if (field === 'paid_amount') {
+                const p = Math.max(0, Math.min(total, Number(safeValue || 0)));
+                updated.paid_amount = p;
+                if (updated.status !== 'void') {
+                    updated.status = p >= total && total > 0 ? 'paid' : p > 0 ? 'partial' : 'unpaid';
+                }
+            }
+            updated.balance_due = computeBalanceDue(updated);
             next[index] = updated;
             return next;
         });
@@ -592,13 +650,18 @@ export const BillingLedgerView: React.FC = () => {
     const handleExportXlsx = () => {
         const exportData = rows.map((r) => ({
             Invoice: r.invoice_number || 'DRAFT',
+            Date: r.bill_date || '',
             Patient: r.patient_name,
+            Doctor: r.doctor_name || 'Unassigned',
             Service: r.service_name,
+            Category: r.category || 'General',
             Qty: r.quantity,
             'Unit Price': r.unit_price,
             'Discount %': r.discount_pct,
             'Tax %': r.tax_pct,
             Total: computeTotal(r),
+            Paid: computeEffectivePaid(r),
+            Due: computeBalanceDue(r),
             Status: r.status,
             Mode: r.payment_mode || '',
         }));
@@ -733,20 +796,31 @@ export const BillingLedgerView: React.FC = () => {
                     (r.bill_date || '').toLowerCase().includes(q);
                 if (!matchesText) return false;
             }
-            if (statusFilter !== 'all' && r.status !== statusFilter) return false;
+            if (statusFilter === 'pending') {
+                if (r.status !== 'unpaid' && r.status !== 'partial') return false;
+            } else if (statusFilter !== 'all' && r.status !== statusFilter) {
+                return false;
+            }
+            if (doctorFilter === 'unassigned') {
+                if (r.doctor_id) return false;
+            } else if (doctorFilter !== 'all' && r.doctor_id !== doctorFilter) {
+                return false;
+            }
             if (modeFilter !== 'all' && (r.payment_mode || '').toLowerCase() !== modeFilter.toLowerCase()) return false;
             if (categoryFilter !== 'all' && (r.category || 'General').toLowerCase() !== categoryFilter.toLowerCase()) return false;
             return true;
         });
-    }, [rows, selectedPatientId, patientSearch, opPatients, statusFilter, modeFilter, categoryFilter]);
+    }, [rows, selectedPatientId, patientSearch, opPatients, statusFilter, doctorFilter, modeFilter, categoryFilter]);
 
     const totals = useMemo(() => {
         return visibleRows.reduce(
             (acc, r) => {
+                if (r.status === 'void') return acc;
                 const t = computeTotal(r);
-                acc.grand += t;
-                if (r.status === 'paid') acc.paid += t;
-                else if (r.status !== 'void') acc.due += t;
+                const p = computeEffectivePaid(r);
+                acc.grand = Math.round((acc.grand + t) * 100) / 100;
+                acc.paid = Math.round((acc.paid + p) * 100) / 100;
+                acc.due = Math.round((acc.due + Math.max(0, t - p)) * 100) / 100;
                 return acc;
             },
             { grand: 0, paid: 0, due: 0 }
@@ -764,13 +838,64 @@ export const BillingLedgerView: React.FC = () => {
         return visibleRows;
     }, [visibleRows, isNewSheetOnly, focusedPatientName]);
 
+    const savedModalBills = useMemo(
+        () => modalRows.filter((r) => Boolean(r.id)),
+        [modalRows],
+    );
+
+    const savedModalBillIdsKey = useMemo(
+        () => savedModalBills.map((r) => r.id).sort().join(','),
+        [savedModalBills],
+    );
+
+    useEffect(() => {
+        if (!isLedgerModalOpen || isNewSheetOnly || !savedModalBillIdsKey) {
+            setModalPayments([]);
+            return;
+        }
+        let cancelled = false;
+        setModalPaymentsLoading(true);
+        Promise.all(
+            savedModalBills.map(async (bill) => {
+                try {
+                    const res = await billingApi.getBillPayments(bill.id!);
+                    if (!res.success || !Array.isArray(res.data)) return [];
+                    return res.data.map((p) => ({
+                        ...p,
+                        invoice_number: bill.invoice_number,
+                        service_name: bill.service_name,
+                    }));
+                } catch {
+                    return [];
+                }
+            }),
+        )
+            .then((lists) => {
+                if (cancelled) return;
+                const merged = lists.flat().sort((a, b) => {
+                    const dateDiff = String(b.paid_date || '').localeCompare(String(a.paid_date || ''));
+                    if (dateDiff !== 0) return dateDiff;
+                    return String(b.created_at || '').localeCompare(String(a.created_at || ''));
+                });
+                setModalPayments(merged);
+            })
+            .finally(() => {
+                if (!cancelled) setModalPaymentsLoading(false);
+            });
+        return () => {
+            cancelled = true;
+        };
+    }, [isLedgerModalOpen, isNewSheetOnly, savedModalBillIdsKey, modalPaymentsRefreshKey]);
+
     const modalTotals = useMemo(() => {
         return modalRows.reduce(
             (acc, r) => {
+                if (r.status === 'void') return acc;
                 const t = computeTotal(r);
-                acc.grand += t;
-                if (r.status === 'paid') acc.paid += t;
-                else if (r.status !== 'void') acc.due += t;
+                const p = computeEffectivePaid(r);
+                acc.grand = Math.round((acc.grand + t) * 100) / 100;
+                acc.paid = Math.round((acc.paid + p) * 100) / 100;
+                acc.due = Math.round((acc.due + Math.max(0, t - p)) * 100) / 100;
                 return acc;
             },
             { grand: 0, paid: 0, due: 0 }
@@ -783,8 +908,12 @@ export const BillingLedgerView: React.FC = () => {
             representative: BillingRow;
             count: number;
             totalAmount: number;
+            totalPaid: number;
+            totalDue: number;
             paidCount: number;
+            partialCount: number;
             unpaidCount: number;
+            voidCount: number;
             status: 'paid' | 'partial' | 'unpaid' | 'void';
         }>();
 
@@ -792,7 +921,10 @@ export const BillingLedgerView: React.FC = () => {
             .filter((r) => r.patient_name || r.service_name)
             .forEach((r) => {
                 const key = (r.patient_name || r.service_name || 'unknown').trim().toLowerCase();
-                const amt = computeTotal(r);
+                const isVoid = r.status === 'void';
+                const amt = isVoid ? 0 : computeTotal(r);
+                const paid = isVoid ? 0 : computeEffectivePaid(r);
+                const due = isVoid ? 0 : Math.max(0, Math.round((amt - paid) * 100) / 100);
                 const existing = map.get(key);
                 if (!existing) {
                     map.set(key, {
@@ -800,21 +932,33 @@ export const BillingLedgerView: React.FC = () => {
                         representative: r,
                         count: 1,
                         totalAmount: amt,
+                        totalPaid: paid,
+                        totalDue: due,
                         paidCount: r.status === 'paid' ? 1 : 0,
+                        partialCount: r.status === 'partial' ? 1 : 0,
                         unpaidCount: r.status === 'unpaid' ? 1 : 0,
+                        voidCount: isVoid ? 1 : 0,
                         status: r.status,
                     });
                 } else {
                     existing.count += 1;
-                    existing.totalAmount += amt;
+                    existing.totalAmount = Math.round((existing.totalAmount + amt) * 100) / 100;
+                    existing.totalPaid = Math.round((existing.totalPaid + paid) * 100) / 100;
+                    existing.totalDue = Math.round((existing.totalDue + due) * 100) / 100;
                     if (r.status === 'paid') existing.paidCount += 1;
+                    if (r.status === 'partial') existing.partialCount += 1;
                     if (r.status === 'unpaid') existing.unpaidCount += 1;
-                    existing.status =
-                        existing.paidCount === existing.count
-                            ? 'paid'
-                            : existing.paidCount > 0
-                                ? 'partial'
-                                : 'unpaid';
+                    if (isVoid) existing.voidCount += 1;
+                    const nonVoidCount = existing.count - existing.voidCount;
+                    if (nonVoidCount === 0) {
+                        existing.status = 'void';
+                    } else if (existing.totalDue <= 0.001 && existing.paidCount === nonVoidCount) {
+                        existing.status = 'paid';
+                    } else if (existing.totalPaid > 0 || existing.partialCount > 0 || existing.paidCount > 0) {
+                        existing.status = 'partial';
+                    } else {
+                        existing.status = 'unpaid';
+                    }
                     // Keep the most recent bill_date as the representative row
                     const prevTime = existing.representative.bill_date ? new Date(existing.representative.bill_date).getTime() : 0;
                     const currTime = r.bill_date ? new Date(r.bill_date).getTime() : 0;
@@ -950,22 +1094,31 @@ export const BillingLedgerView: React.FC = () => {
                 </div>
             </div>
 
-            {/* Underline Tabs: Bill | Payment Received */}
-            <div className="flex items-center gap-6 border-b border-slate-200 text-xs font-semibold">
+            {/* Underline Tabs: Bill | Pending / Due | Payment Received | Revenue */}
+            <div className="flex flex-wrap items-center gap-5 sm:gap-6 border-b border-slate-200 text-xs font-semibold">
                 {[
-                    { label: 'Bill', value: 'all' },
-                    { label: 'Payment Received', value: 'paid' },
+                    { label: 'Bill', view: 'ledger' as const, value: 'all' },
+                    { label: 'Pending / Due', view: 'ledger' as const, value: 'pending' },
+                    { label: 'Payment Received', view: 'ledger' as const, value: 'paid' },
+                    { label: 'Revenue (Daily & Doctor)', view: 'revenue' as const, value: 'revenue' },
                 ].map((tab) => {
-                    const active = statusFilter === tab.value;
+                    const active = tab.view === 'revenue'
+                        ? activeView === 'revenue'
+                        : activeView === 'ledger' && statusFilter === tab.value;
                     return (
                         <button
                             key={tab.value}
                             type="button"
                             onClick={() => {
-                                setStatusFilter(tab.value);
-                                loadLedger(tab.value);
+                                if (tab.view === 'revenue') {
+                                    setActiveView('revenue');
+                                } else {
+                                    setActiveView('ledger');
+                                    setStatusFilter(tab.value);
+                                    loadLedger(tab.value);
+                                }
                             }}
-                            className={`pb-2.5 border-b-2 transition-colors ${active
+                            className={`pb-2.5 border-b-2 transition-colors whitespace-nowrap cursor-pointer ${active
                                 ? 'border-neutral-950 text-neutral-950'
                                 : 'border-transparent text-slate-400 hover:text-slate-700'
                                 }`}
@@ -975,6 +1128,18 @@ export const BillingLedgerView: React.FC = () => {
                     );
                 })}
             </div>
+
+            {activeView === 'revenue' ? (
+                <BillingRevenuePanel
+                    scope={isOrgAdmin ? 'org' : 'branch'}
+                    month={selectedMonth}
+                    onMonthChange={setSelectedMonth}
+                    doctorId={doctorFilter}
+                    onDoctorChange={setDoctorFilter}
+                    doctors={doctors}
+                />
+            ) : (
+                <>
 
             {/* Search & Filter Row */}
             <div className="flex flex-col md:flex-row md:flex-wrap md:items-center md:justify-between gap-3 w-full">
@@ -1073,6 +1238,20 @@ export const BillingLedgerView: React.FC = () => {
                         </button>
                     </div>
                     <select
+                        value={doctorFilter}
+                        onChange={(e) => {
+                            setDoctorFilter(e.target.value);
+                            loadLedger(statusFilter, selectedMonth, debouncedSearch, e.target.value);
+                        }}
+                        className="text-sm border border-slate-200 rounded-lg px-3 py-1.5 bg-white text-slate-600"
+                    >
+                        <option value="all">All Doctors</option>
+                        <option value="unassigned">Unassigned / General</option>
+                        {doctors.map((d) => (
+                            <option key={d.id} value={d.id}>{d.name}</option>
+                        ))}
+                    </select>
+                    <select
                         value={statusFilter}
                         onChange={(e) => {
                             setStatusFilter(e.target.value);
@@ -1081,9 +1260,11 @@ export const BillingLedgerView: React.FC = () => {
                         className="text-sm border border-slate-200 rounded-lg px-3 py-1.5 bg-white text-slate-600"
                     >
                         <option value="all">All Statuses</option>
+                        <option value="pending">Pending (Unpaid + Partial)</option>
                         <option value="unpaid">Unpaid</option>
                         <option value="partial">Partial</option>
                         <option value="paid">Paid</option>
+                        <option value="void">Void</option>
                     </select>
                 </div>
             </div>
@@ -1098,7 +1279,9 @@ export const BillingLedgerView: React.FC = () => {
                             key: r.id || r.tempId || `row-${i}`,
                             representative: r,
                             count: 1,
-                            totalAmount: computeTotal(r),
+                            totalAmount: r.status === 'void' ? 0 : computeTotal(r),
+                            totalPaid: r.status === 'void' ? 0 : computeEffectivePaid(r),
+                            totalDue: r.status === 'void' ? 0 : computeBalanceDue(r),
                             status: r.status,
                         }))
                     : groupedPatients;
@@ -1149,16 +1332,38 @@ export const BillingLedgerView: React.FC = () => {
                                                 {row.bill_date ? new Date(row.bill_date).toLocaleDateString('en-IN') : '--'}
                                             </span>
                                         </div>
-                                        <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-                                            <span className="px-2 py-0.5 rounded-full bg-[#F4F5F7] text-[#0D0E10] font-medium">
-                                                {row.category || 'General'}
-                                            </span>
-                                            <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 font-medium capitalize">
-                                                {group.status}
-                                            </span>
-                                            {row.payment_mode && (
-                                                <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 font-medium uppercase">
-                                                    {row.payment_mode}
+                                        <div className="flex items-center justify-between text-[11px] text-slate-600">
+                                            <span>Paid: <strong className="text-emerald-700">₹{group.totalPaid.toFixed(2)}</strong></span>
+                                            <span>Due: <strong className={group.totalDue > 0 ? 'text-amber-700' : 'text-slate-500'}>₹{group.totalDue.toFixed(2)}</strong></span>
+                                        </div>
+                                        <div className="flex flex-wrap items-center justify-between gap-1.5 text-[11px]">
+                                            <div className="flex flex-wrap items-center gap-1.5">
+                                                <span className="px-2 py-0.5 rounded-full bg-[#F4F5F7] text-[#0D0E10] font-medium">
+                                                    {row.category || 'General'}
+                                                </span>
+                                                <span className={`px-2 py-0.5 rounded-full font-medium capitalize ${getStatusBadgeClass(group.status)}`}>
+                                                    {group.status}
+                                                </span>
+                                                {row.doctor_name && (
+                                                    <span className="px-2 py-0.5 rounded-full bg-sky-50 text-sky-700 font-medium">
+                                                        {row.doctor_name}
+                                                    </span>
+                                                )}
+                                                {row.payment_mode && (
+                                                    <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 font-medium uppercase">
+                                                        {row.payment_mode}
+                                                    </span>
+                                                )}
+                                            </div>
+                                            {group.count === 1 && row.id && (
+                                                <span
+                                                    onClick={(ev) => {
+                                                        ev.stopPropagation();
+                                                        setPaymentModalBill(row);
+                                                    }}
+                                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#0D0E10] text-white font-semibold"
+                                                >
+                                                    <Receipt className="w-3 h-3" /> Pay / Receipts
                                                 </span>
                                             )}
                                         </div>
@@ -1175,11 +1380,15 @@ export const BillingLedgerView: React.FC = () => {
                                         <th className="p-3 text-left font-medium">Bill ID</th>
                                         <th className="p-3 text-left font-medium">Date</th>
                                         <th className="p-3 text-left font-medium">Patient Name</th>
+                                        <th className="p-3 text-left font-medium">Doctor</th>
                                         <th className="p-3 text-left font-medium">Service / Treatment</th>
                                         <th className="p-3 text-left font-medium">Category</th>
                                         <th className="p-3 text-left font-medium">Status</th>
-                                        <th className="p-3 text-left font-medium">Payment Mode</th>
-                                        <th className="p-3 text-right font-medium">Total Amount</th>
+                                        <th className="p-3 text-left font-medium">Mode</th>
+                                        <th className="p-3 text-right font-medium">Total</th>
+                                        <th className="p-3 text-right font-medium">Paid</th>
+                                        <th className="p-3 text-right font-medium">Due</th>
+                                        <th className="p-3 text-center font-medium">Action</th>
                                     </tr>
                                 </thead>
                                 <tbody className="divide-y divide-slate-100">
@@ -1219,11 +1428,38 @@ export const BillingLedgerView: React.FC = () => {
                                                         )}
                                                     </div>
                                                 </td>
+                                                <td className="p-3 text-slate-600 whitespace-nowrap">
+                                                    {row.doctor_name || (group.count > 1 ? 'Multiple / View' : 'Unassigned')}
+                                                </td>
                                                 <td className="p-3 text-slate-700">{row.service_name}</td>
                                                 <td className="p-3 text-slate-600">{row.category || 'General'}</td>
-                                                <td className="p-3 capitalize text-slate-600">{group.status}</td>
+                                                <td className="p-3 whitespace-nowrap">
+                                                    <span className={`px-2 py-0.5 rounded-full text-xs font-medium capitalize ${getStatusBadgeClass(group.status)}`}>
+                                                        {group.status}
+                                                    </span>
+                                                </td>
                                                 <td className="p-3 uppercase text-slate-500">{row.payment_mode || '--'}</td>
-                                                <td className="p-3 text-right font-semibold text-slate-900">₹{group.totalAmount.toFixed(2)}</td>
+                                                <td className="p-3 text-right font-semibold text-slate-900 whitespace-nowrap">₹{group.totalAmount.toFixed(2)}</td>
+                                                <td className="p-3 text-right font-medium text-emerald-700 whitespace-nowrap">₹{group.totalPaid.toFixed(2)}</td>
+                                                <td className={`p-3 text-right font-semibold whitespace-nowrap ${group.totalDue > 0 ? 'text-amber-700' : 'text-slate-400'}`}>
+                                                    ₹{group.totalDue.toFixed(2)}
+                                                </td>
+                                                <td className="p-3 text-center whitespace-nowrap">
+                                                    {group.count === 1 && row.id ? (
+                                                        <button
+                                                            type="button"
+                                                            onClick={(ev) => {
+                                                                ev.stopPropagation();
+                                                                setPaymentModalBill(row);
+                                                            }}
+                                                            className="inline-flex items-center gap-1 text-[11px] font-semibold px-2.5 py-1 rounded-full bg-[#0D0E10] text-white hover:bg-neutral-800 cursor-pointer"
+                                                        >
+                                                            <Receipt className="w-3 h-3" /> Pay / Receipts
+                                                        </button>
+                                                    ) : (
+                                                        <span className="text-[11px] font-medium text-blue-600">View Bills</span>
+                                                    )}
+                                                </td>
                                             </tr>
                                         );
                                     })}
@@ -1268,6 +1504,8 @@ export const BillingLedgerView: React.FC = () => {
                     </div>
                 );
             })()}
+                </>
+            )}
 
             {/* Pop-Out New Billing Modal */}
             {isLedgerModalOpen && (
@@ -1439,22 +1677,44 @@ export const BillingLedgerView: React.FC = () => {
                                                 </button>
                                             </div>
                                         </div>
-                                        <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-                                            <span className="px-2 py-0.5 rounded-full bg-white text-[#0D0E10] font-medium">
-                                                {row.service_name || 'OP Billing'}
-                                            </span>
-                                            <span className="px-2 py-0.5 rounded-full bg-white text-slate-600 font-medium">
-                                                {row.category || 'OP'}
-                                            </span>
-                                            <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 font-medium capitalize">
-                                                {row.status}
-                                            </span>
-                                            {row.payment_mode && (
-                                                <span className="px-2 py-0.5 rounded-full bg-white text-slate-600 font-medium uppercase">
-                                                    {row.payment_mode}
+                                        <div className="flex flex-wrap items-center justify-between gap-1.5 text-[11px]">
+                                            <div className="flex flex-wrap items-center gap-1.5">
+                                                <span className="px-2 py-0.5 rounded-full bg-white text-[#0D0E10] font-medium">
+                                                    {row.service_name || 'OP Billing'}
                                                 </span>
+                                                <span className="px-2 py-0.5 rounded-full bg-white text-slate-600 font-medium">
+                                                    {row.category || 'OP'}
+                                                </span>
+                                                <span className={`px-2 py-0.5 rounded-full font-medium capitalize ${getStatusBadgeClass(row.status)}`}>
+                                                    {row.status}
+                                                </span>
+                                                {row.doctor_name && (
+                                                    <span className="px-2 py-0.5 rounded-full bg-sky-50 text-sky-700 font-medium">
+                                                        {row.doctor_name}
+                                                    </span>
+                                                )}
+                                                {row.payment_mode && (
+                                                    <span className="px-2 py-0.5 rounded-full bg-white text-slate-600 font-medium uppercase">
+                                                        {row.payment_mode}
+                                                    </span>
+                                                )}
+                                            </div>
+                                            {isReadOnly && (
+                                                <button
+                                                    type="button"
+                                                    onClick={() => setPaymentModalBill(row)}
+                                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#0D0E10] text-white font-semibold"
+                                                >
+                                                    <Receipt className="w-3 h-3" /> Pay / Receipts
+                                                </button>
                                             )}
                                         </div>
+                                        {isReadOnly && (
+                                            <div className="flex items-center justify-between text-[11px] text-slate-600 pt-1 border-t border-slate-200/70">
+                                                <span>Paid: <strong className="text-emerald-700">₹{computeEffectivePaid(row).toFixed(2)}</strong></span>
+                                                <span>Due: <strong className={computeBalanceDue(row) > 0 ? 'text-amber-700' : 'text-slate-500'}>₹{computeBalanceDue(row).toFixed(2)}</strong></span>
+                                            </div>
+                                        )}
                                         {!isReadOnly && (
                                             <div className="grid grid-cols-2 gap-2 pt-1">
                                                 {!focusedPatientName && (
@@ -1509,6 +1769,16 @@ export const BillingLedgerView: React.FC = () => {
                                                     placeholder="Select or type service..."
                                                     className="col-span-2 w-full bg-white rounded-xl px-3 py-2 text-xs border border-slate-200 focus:outline-none focus:ring-1 focus:ring-[#0D0E10]/20"
                                                 />
+                                                <select
+                                                    value={row.doctor_id || ''}
+                                                    onChange={(e) => updateCell(idx, 'doctor_id', e.target.value || null)}
+                                                    className="col-span-2 bg-white rounded-xl px-3 py-2 text-xs border border-slate-200"
+                                                >
+                                                    <option value="">Doctor (Optional)...</option>
+                                                    {doctors.map((d) => (
+                                                        <option key={d.id} value={d.id}>{d.name}</option>
+                                                    ))}
+                                                </select>
                                                 <input
                                                     type="number"
                                                     min={0}
@@ -1528,6 +1798,24 @@ export const BillingLedgerView: React.FC = () => {
                                                     <option value="card">Card</option>
                                                     <option value="insurance">Insurance</option>
                                                     <option value="bank_transfer">Bank</option>
+                                                </select>
+                                                <input
+                                                    type="number"
+                                                    min={0}
+                                                    value={row.paid_amount ?? 0}
+                                                    onChange={(e) => updateCell(idx, 'paid_amount', Number(e.target.value))}
+                                                    placeholder="Initial Paid"
+                                                    className="bg-white rounded-xl px-3 py-2 text-xs border border-slate-200"
+                                                />
+                                                <select
+                                                    value={row.status}
+                                                    onChange={(e) => updateCell(idx, 'status', e.target.value)}
+                                                    className="bg-white rounded-xl px-3 py-2 text-xs border border-slate-200"
+                                                >
+                                                    <option value="unpaid">Unpaid</option>
+                                                    <option value="partial">Partial</option>
+                                                    <option value="paid">Paid</option>
+                                                    <option value="void">Void</option>
                                                 </select>
                                             </div>
                                         )}
@@ -1553,16 +1841,19 @@ export const BillingLedgerView: React.FC = () => {
                                 <thead className="bg-slate-100 sticky top-0 z-20 border-b border-slate-200 text-slate-600">
                                     <tr>
                                         <th className="w-8 p-2 border-r border-slate-200 text-center">#</th>
-                                        <th className="p-2 border-r border-slate-200 text-left w-28">Date</th>
-                                        <th className="p-2 border-r border-slate-200 text-left min-w-[190px]">Service / Item</th>
+                                        <th className="p-2 border-r border-slate-200 text-left w-24">Date</th>
+                                        <th className="p-2 border-r border-slate-200 text-left min-w-[160px]">Service / Item</th>
+                                        <th className="p-2 border-r border-slate-200 text-left w-44">Doctor</th>
                                         <th className="p-2 border-r border-slate-200 text-left w-36">Category</th>
-                                        <th className="p-2 border-r border-slate-200 text-right w-24">Price</th>
-                                        <th className="p-2 border-r border-slate-200 text-right w-20">Disc %</th>
-                                        <th className="p-2 border-r border-slate-200 text-right w-20">Tax %</th>
+                                        <th className="p-2 border-r border-slate-200 text-right w-24 min-w-[92px]">Price</th>
+                                        <th className="p-2 border-r border-slate-200 text-right w-16">Disc %</th>
+                                        <th className="p-2 border-r border-slate-200 text-right w-16">Tax %</th>
                                         <th className="p-2 border-r border-slate-200 text-right w-24">Total</th>
+                                        <th className="p-2 border-r border-slate-200 text-right w-24">Paid</th>
+                                        <th className="p-2 border-r border-slate-200 text-right w-24">Due</th>
                                         <th className="p-2 border-r border-slate-200 text-left w-24">Status</th>
-                                        <th className="p-2 border-r border-slate-200 text-left w-28">Mode</th>
-                                        <th className="w-10 p-2 text-center">Del</th>
+                                        <th className="p-2 border-r border-slate-200 text-left w-24">Mode</th>
+                                        <th className="w-24 p-2 text-center">Pay / Del</th>
                                     </tr>
                                 </thead>
                                 <tbody>
@@ -1602,6 +1893,22 @@ export const BillingLedgerView: React.FC = () => {
                                                             <option key={c.id} value={c.name}>
                                                                 {c.name} ({c.default_price})
                                                             </option>
+                                                        ))}
+                                                    </select>
+                                                </td>
+                                                <td className="p-0 border-r border-slate-200">
+                                                    <select
+                                                        disabled={isReadOnly}
+                                                        value={row.doctor_id || ''}
+                                                        onChange={(e) => updateCell(idx, 'doctor_id', e.target.value || null)}
+                                                        className="w-full px-2 py-1.5 bg-transparent focus:outline-none focus:bg-white focus:ring-1 focus:ring-blue-500 disabled:text-slate-600 disabled:cursor-not-allowed"
+                                                    >
+                                                        <option value="">Unassigned</option>
+                                                        {row.doctor_id && !doctors.some((d) => d.id === row.doctor_id) && (
+                                                            <option value={row.doctor_id}>{row.doctor_name || 'Assigned Doctor'}</option>
+                                                        )}
+                                                        {doctors.map((d) => (
+                                                            <option key={d.id} value={d.id}>{d.name}</option>
                                                         ))}
                                                     </select>
                                                 </td>
@@ -1661,6 +1968,25 @@ export const BillingLedgerView: React.FC = () => {
                                                 <td className="px-2 py-1.5 border-r border-slate-200 text-right font-semibold text-slate-800 bg-slate-50/60">
                                                     {computeTotal(row).toFixed(2)}
                                                 </td>
+                                                <td className="p-0 border-r border-slate-200 bg-emerald-50/30">
+                                                    {isReadOnly ? (
+                                                        <div className="px-2 py-1.5 text-right font-medium text-emerald-700">
+                                                            {computeEffectivePaid(row).toFixed(2)}
+                                                        </div>
+                                                    ) : (
+                                                        <input
+                                                            type="number"
+                                                            min={0}
+                                                            max={computeTotal(row)}
+                                                            value={row.paid_amount ?? 0}
+                                                            onChange={(e) => updateCell(idx, 'paid_amount', Number(e.target.value))}
+                                                            className="w-full px-2 py-1.5 text-right bg-transparent text-emerald-800 focus:outline-none focus:bg-white focus:ring-1 focus:ring-blue-500"
+                                                        />
+                                                    )}
+                                                </td>
+                                                <td className={`px-2 py-1.5 border-r border-slate-200 text-right font-semibold bg-slate-50/60 ${computeBalanceDue(row) > 0 ? 'text-amber-700' : 'text-slate-400'}`}>
+                                                    {computeBalanceDue(row).toFixed(2)}
+                                                </td>
                                                 <td className="p-0 border-r border-slate-200">
                                                     <select
                                                         disabled={isReadOnly}
@@ -1689,10 +2015,22 @@ export const BillingLedgerView: React.FC = () => {
                                                         <option value="bank_transfer">Bank</option>
                                                     </select>
                                                 </td>
-                                                <td className="p-1 text-center">
-                                                    <button onClick={() => setPendingDeleteIndex(idx)} className="text-slate-400 hover:text-red-600 p-1" title="Delete row">
-                                                        <Trash2 className="w-3.5 h-3.5" />
-                                                    </button>
+                                                <td className="p-1 text-center whitespace-nowrap">
+                                                    <div className="inline-flex items-center gap-1">
+                                                        {isReadOnly && (
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => setPaymentModalBill(row)}
+                                                                className="inline-flex items-center gap-1 px-2 py-1 rounded-full bg-[#0D0E10] text-white text-[10px] font-semibold hover:bg-neutral-800 cursor-pointer"
+                                                                title="Record payment, refund, or view receipts"
+                                                            >
+                                                                <Receipt className="w-3 h-3" /> Pay
+                                                            </button>
+                                                        )}
+                                                        <button onClick={() => setPendingDeleteIndex(idx)} className="text-slate-400 hover:text-red-600 p-1" title="Delete row">
+                                                            <Trash2 className="w-3.5 h-3.5" />
+                                                        </button>
+                                                    </div>
                                                 </td>
                                             </tr>
                                         );
@@ -1700,6 +2038,81 @@ export const BillingLedgerView: React.FC = () => {
                                 </tbody>
                             </table>
                         </div>
+
+                        {!isNewSheetOnly && savedModalBills.length > 0 && (
+                            <div className="bg-slate-50/70 border border-slate-200 rounded-xl p-3 space-y-2 max-h-56 overflow-y-auto shrink-0">
+                                <div className="flex items-center justify-between gap-2">
+                                    <h3 className="text-xs font-bold text-slate-700 uppercase tracking-wider flex items-center gap-1.5">
+                                        <Receipt className="w-3.5 h-3.5" />
+                                        Payment &amp; Receipt History ({modalPayments.length})
+                                    </h3>
+                                    {modalPaymentsLoading && (
+                                        <span className="text-[11px] text-slate-400">Loading...</span>
+                                    )}
+                                </div>
+                                {!modalPaymentsLoading && modalPayments.length === 0 ? (
+                                    <p className="text-xs text-slate-400 py-2">
+                                        No payment receipts recorded yet. Click <strong>Pay</strong> on a bill row to record a payment or view receipts.
+                                    </p>
+                                ) : (
+                                    <div className="bg-white border border-slate-200 rounded-lg overflow-x-auto">
+                                        <table className="w-full text-xs border-collapse">
+                                            <thead className="bg-slate-100 text-slate-500 border-b border-slate-200 whitespace-nowrap">
+                                                <tr>
+                                                    <th className="px-2.5 py-1.5 text-left font-semibold">Receipt #</th>
+                                                    <th className="px-2.5 py-1.5 text-left font-semibold">Bill #</th>
+                                                    <th className="px-2.5 py-1.5 text-left font-semibold">Date</th>
+                                                    <th className="px-2.5 py-1.5 text-left font-semibold">Type</th>
+                                                    <th className="px-2.5 py-1.5 text-left font-semibold">Mode</th>
+                                                    <th className="px-2.5 py-1.5 text-left font-semibold">Ref / Notes</th>
+                                                    <th className="px-2.5 py-1.5 text-left font-semibold">Collected By</th>
+                                                    <th className="px-2.5 py-1.5 text-right font-semibold">Amount</th>
+                                                </tr>
+                                            </thead>
+                                            <tbody className="divide-y divide-slate-100">
+                                                {modalPayments.map((p) => {
+                                                    const isRefund = p.entry_type === 'refund';
+                                                    return (
+                                                        <tr key={p.id} className="hover:bg-slate-50">
+                                                            <td className="px-2.5 py-1.5 font-mono font-semibold text-slate-800 whitespace-nowrap">
+                                                                {p.receipt_number || 'LEGACY-PAID'}
+                                                            </td>
+                                                            <td className="px-2.5 py-1.5 font-mono text-slate-500 whitespace-nowrap">
+                                                                #{p.invoice_number || '--'}
+                                                            </td>
+                                                            <td className="px-2.5 py-1.5 text-slate-600 whitespace-nowrap">
+                                                                {p.paid_date ? new Date(p.paid_date).toLocaleDateString('en-IN') : '--'}
+                                                            </td>
+                                                            <td className="px-2.5 py-1.5 whitespace-nowrap">
+                                                                <span className={`px-1.5 py-0.5 rounded text-[10px] font-semibold uppercase ${
+                                                                    isRefund ? 'bg-rose-50 text-rose-700' : 'bg-emerald-50 text-emerald-700'
+                                                                }`}>
+                                                                    {p.entry_type}
+                                                                </span>
+                                                            </td>
+                                                            <td className="px-2.5 py-1.5 uppercase text-slate-600 whitespace-nowrap">
+                                                                {p.payment_mode || '--'}
+                                                            </td>
+                                                            <td className="px-2.5 py-1.5 text-slate-500 max-w-[220px] truncate">
+                                                                {[p.reference_no ? `Ref: ${p.reference_no}` : '', p.notes || ''].filter(Boolean).join(' • ') || '--'}
+                                                            </td>
+                                                            <td className="px-2.5 py-1.5 text-slate-600 whitespace-nowrap">
+                                                                {p.collected_by_name || '--'}
+                                                            </td>
+                                                            <td className={`px-2.5 py-1.5 text-right font-bold whitespace-nowrap ${
+                                                                isRefund ? 'text-rose-600' : 'text-emerald-700'
+                                                            }`}>
+                                                                {isRefund ? '-' : '+'}₹{Number(p.amount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                                            </td>
+                                                        </tr>
+                                                    );
+                                                })}
+                                            </tbody>
+                                        </table>
+                                    </div>
+                                )}
+                            </div>
+                        )}
 
                         <div className="flex flex-wrap items-center justify-between gap-2 text-xs bg-white border border-slate-200 rounded-lg px-3 sm:px-4 py-2 shrink-0">
                             <span className="text-slate-500">{modalRows.length} row(s) <span className="hidden sm:inline">| Tip: Paste tab-separated rows directly from Excel</span></span>
@@ -1848,6 +2261,19 @@ export const BillingLedgerView: React.FC = () => {
                     }}
                 />
             )}
+            <BillPaymentsModal
+                isOpen={Boolean(paymentModalBill)}
+                bill={paymentModalBill}
+                doctors={doctors}
+                canRefund={canRefund}
+                onClose={() => setPaymentModalBill(null)}
+                onUpdated={(updatedBill) => {
+                    setRows((prev) => prev.map((r) => (r.id === updatedBill.id ? { ...r, ...updatedBill } : r)));
+                    setPaymentModalBill(updatedBill);
+                    setModalPaymentsRefreshKey((k) => k + 1);
+                    loadLedger();
+                }}
+            />
         </div >
     );
 };

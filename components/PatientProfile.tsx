@@ -831,6 +831,8 @@ export const PatientProfile: React.FC<PatientProfileProps> = ({ patient: initial
                                                                 );
                                                                 const billingVisitsMap = new Map<string, any>();
                                                                 patientBills.forEach((b) => {
+                                                                    const isImportedBill = Boolean(b.import_hash) || /\[BILL_DATE:\d{4}-\d{2}-\d{2}\]/.test(String(b.notes || ''));
+                                                                    if (!isImportedBill) return;
                                                                     const d = b.bill_date ? String(b.bill_date).slice(0, 10) : '';
                                                                     if (!/^\d{4}-\d{2}-\d{2}$/.test(d) || apptDates.has(d)) return;
                                                                     const amt = Number(b.line_total ?? b.unit_price ?? 0);
@@ -893,19 +895,28 @@ export const PatientProfile: React.FC<PatientProfileProps> = ({ patient: initial
                                                                                 <tr>
                                                                                     <th className="p-2">Service</th>
                                                                                     <th className="p-2 text-right">Total</th>
+                                                                                    <th className="p-2 text-right">Paid</th>
+                                                                                    <th className="p-2 text-right">Due</th>
                                                                                     <th className="p-2">Status</th>
                                                                                     <th className="p-2">Mode</th>
                                                                                 </tr>
                                                                             </thead>
                                                                             <tbody className="divide-y divide-slate-100">
-                                                                                {patientBills.map((b, i) => (
-                                                                                    <tr key={b.id || i}>
-                                                                                        <td className="p-2 font-medium text-slate-800">{b.service_name}</td>
-                                                                                        <td className="p-2 text-right font-semibold">{Number(b.line_total || 0).toFixed(2)}</td>
-                                                                                        <td className="p-2 capitalize">{b.status}</td>
-                                                                                        <td className="p-2 uppercase">{b.payment_mode || '--'}</td>
-                                                                                    </tr>
-                                                                                ))}
+                                                                                {patientBills.map((b, i) => {
+                                                                                    const totalAmt = Number(b.line_total || 0);
+                                                                                    const paidAmt = b.status === 'void' ? 0 : (Number(b.paid_amount || 0) > 0 ? Number(b.paid_amount || 0) : (b.status === 'paid' ? totalAmt : 0));
+                                                                                    const dueAmt = b.status === 'void' ? 0 : Math.max(0, totalAmt - paidAmt);
+                                                                                    return (
+                                                                                        <tr key={b.id || i}>
+                                                                                            <td className="p-2 font-medium text-slate-800">{b.service_name}</td>
+                                                                                            <td className="p-2 text-right font-semibold">{totalAmt.toFixed(2)}</td>
+                                                                                            <td className="p-2 text-right text-emerald-700 font-medium">{paidAmt.toFixed(2)}</td>
+                                                                                            <td className={`p-2 text-right font-semibold ${dueAmt > 0 ? 'text-amber-700' : 'text-slate-400'}`}>{dueAmt.toFixed(2)}</td>
+                                                                                            <td className="p-2 capitalize">{b.status}</td>
+                                                                                            <td className="p-2 uppercase">{b.payment_mode || '--'}</td>
+                                                                                        </tr>
+                                                                                    );
+                                                                                })}
                                                                             </tbody>
                                                                         </table>
                                                                     </div>

@@ -257,6 +257,8 @@ export const AppointmentsView: React.FC<AppointmentsViewProps> = ({ userRole }) 
                     }>();
 
                     billingRows.forEach((row: any) => {
+                        const isImportedBill = Boolean(row.import_hash) || /\[BILL_DATE:\d{4}-\d{2}-\d{2}\]/.test(String(row.notes || ''));
+                        if (!isImportedBill) return;
                         const rawDate = row.bill_date ? String(row.bill_date).slice(0, 10) : '';
                         if (!/^\d{4}-\d{2}-\d{2}$/.test(rawDate)) return;
                         const pName = String(row.patient_name || '').trim();
