@@ -723,6 +723,20 @@ export const AppointmentsView: React.FC<AppointmentsViewProps> = ({ userRole }) 
         }
     };
 
+    const handleMarkCompleted = async () => {
+        if (!selectedAppointment) return;
+        try {
+            const status = 'Completed';
+            await api.updateAppointmentStatus(selectedAppointment.id, { status });
+            setAppointments(prev => prev.map(a => a.id === selectedAppointment.id ? { ...a, status } : a));
+            setSelectedAppointment(prev => prev ? ({ ...prev, status }) : null);
+            setIsActionCardOpen(false);
+        } catch (error: any) {
+            console.error("Mark completed failed", error);
+            alert(error?.message || error?.error || "Failed to mark appointment as completed. Please try again.");
+        }
+    };
+
     const handleRescheduleInit = () => {
         setAppointmentToReschedule(selectedAppointment);
         setIsActionCardOpen(false);
@@ -1586,7 +1600,7 @@ export const AppointmentsView: React.FC<AppointmentsViewProps> = ({ userRole }) 
                                             <Edit3 size={13} /> Edit Appointment
                                         </button>
                                         <button
-                                            onClick={handleCheckIn}
+                                            onClick={handleMarkCompleted}
                                             className="w-full flex items-center justify-center gap-2 py-2 rounded-xl border border-slate-200 text-slate-600 text-xs font-semibold hover:bg-slate-50 transition-colors">
                                             <CheckCircle2 size={13} className="text-emerald-500" /> Mark as Completed
                                         </button>
