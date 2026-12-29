@@ -10,17 +10,30 @@ import {
     Users,
     Wallet,
     ClipboardList,
+    LayoutDashboard,
 } from 'lucide-react';
 
-const NAV_ITEMS = [
-    { to: '/v2/patients', label: 'Patients', icon: Users },
-    { to: '/v2/op-visits', label: 'OP Visits', icon: ClipboardList },
-    { to: '/v2/billing', label: 'Billing', icon: CreditCard },
-    { to: '/v2/cashbook', label: 'Cashbook', icon: Wallet },
-    { to: '/v2/treatments', label: 'Treatments', icon: Stethoscope },
-    { to: '/v2/doctors', label: 'Doctors & Shifts', icon: CalendarClock },
-    { to: '/v2/clinics', label: 'Clinics', icon: Building2 },
-    { to: '/v2/import-export', label: 'Import / Export', icon: FileSpreadsheet },
+type V2NavRole = 'admin' | 'doctor' | 'nurse' | 'cashier' | 'front_desk';
+
+function getV2NavRole(user: any): V2NavRole {
+    const role = String(user?.role || user?.designation || '').trim().toLowerCase();
+    if (user?.is_org_admin || user?.is_clinic_admin || role.includes('admin')) return 'admin';
+    if (role.includes('doctor')) return 'doctor';
+    if (role.includes('nurse')) return 'nurse';
+    if (role.includes('cashier')) return 'cashier';
+    return 'front_desk';
+}
+
+const NAV_ITEMS: Array<{ to: string; label: string; icon: any; roles: V2NavRole[] }> = [
+    { to: '/v2/dashboard', label: 'Dashboard', icon: LayoutDashboard, roles: ['admin', 'doctor', 'nurse', 'front_desk', 'cashier'] },
+    { to: '/v2/patients', label: 'Patients', icon: Users, roles: ['admin', 'doctor', 'nurse', 'front_desk'] },
+    { to: '/v2/op-visits', label: 'OP Visits', icon: ClipboardList, roles: ['admin', 'doctor', 'nurse', 'front_desk'] },
+    { to: '/v2/billing', label: 'Billing', icon: CreditCard, roles: ['admin', 'front_desk', 'cashier'] },
+    { to: '/v2/cashbook', label: 'Cashbook', icon: Wallet, roles: ['admin', 'cashier'] },
+    { to: '/v2/treatments', label: 'Treatments', icon: Stethoscope, roles: ['admin', 'front_desk'] },
+    { to: '/v2/doctors', label: 'Doctors & Shifts', icon: CalendarClock, roles: ['admin', 'front_desk', 'doctor'] },
+    { to: '/v2/clinics', label: 'Clinics', icon: Building2, roles: ['admin'] },
+    { to: '/v2/import-export', label: 'Import / Export', icon: FileSpreadsheet, roles: ['admin'] },
 ];
 
 export const V2Shell: React.FC = () => {
@@ -33,6 +46,9 @@ export const V2Shell: React.FC = () => {
             return null;
         }
     })();
+
+    const navRole = getV2NavRole(user);
+    const visibleNavItems = NAV_ITEMS.filter((item) => item.roles.includes(navRole));
 
     const handleLogout = () => {
         localStorage.removeItem('user');
@@ -49,7 +65,7 @@ export const V2Shell: React.FC = () => {
                         OPDESK v2
                     </span>
                     <nav className="flex items-center gap-1 overflow-x-auto">
-                        {NAV_ITEMS.map((item) => {
+                        {visibleNavItems.map((item) => {
                             const Icon = item.icon;
                             return (
                                 <NavLink

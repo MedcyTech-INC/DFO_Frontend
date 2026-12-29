@@ -17,7 +17,7 @@ export const IS_V2 = APP_VERSION === 'v2';
 
 export const API_BASE_URL = '';
 
-export const DEFAULT_HOME_ROUTE = IS_V2 ? '/v2/patients' : '/dashboard';
+export const DEFAULT_HOME_ROUTE = IS_V2 ? '/v2/dashboard' : '/dashboard';
 
 export function getV2HomeRoute(user?: { role?: string; designation?: string } | null): string {
     const role = String(user?.role || '').trim().toLowerCase();
@@ -25,5 +25,5 @@ export function getV2HomeRoute(user?: { role?: string; designation?: string } | 
     if (role === 'cashier' || designation === 'cashier') {
         return '/v2/cashbook';
     }
-    return '/v2/patients';
+    return '/v2/dashboard';
 }

@@ -9,6 +9,7 @@ const Dashboard = lazy(() => import('./components/Dashboard').then(module => ({ 
 const ControlTower = lazy(() => import('./components/ControlTower').then(module => ({ default: module.ControlTower })));
 const SuperAdminDashboard = lazy(() => import('./components/superadmin/SuperAdminDashboard').then(module => ({ default: module.SuperAdminDashboard })));
 const V2Shell = lazy(() => import('./v2/V2Shell').then(module => ({ default: module.V2Shell })));
+const V2DashboardPage = lazy(() => import('./v2/pages/V2DashboardPage').then(module => ({ default: module.V2DashboardPage })));
 const V2PatientsPage = lazy(() => import('./v2/pages/V2PatientsPage').then(module => ({ default: module.V2PatientsPage })));
 const V2BillingPage = lazy(() => import('./v2/pages/V2BillingPage').then(module => ({ default: module.V2BillingPage })));
 const V2TreatmentsPage = lazy(() => import('./v2/pages/V2TreatmentsPage').then(module => ({ default: module.V2TreatmentsPage })));
@@ -345,6 +346,7 @@ const AppContent: React.FC = () => {
         {/* Standalone OPDESK v2 Routes */}
         <Route path="/v2" element={user ? <V2Shell /> : <Navigate to="/login" replace />}>
           <Route index element={<Navigate to={getV2HomeRoute(user)} replace />} />
+          <Route path="dashboard" element={<V2DashboardPage />} />
           <Route path="patients" element={<V2PatientsPage />} />
           <Route path="billing" element={<V2BillingPage />} />
           <Route path="treatments" element={<V2TreatmentsPage />} />

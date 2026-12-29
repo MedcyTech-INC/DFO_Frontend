@@ -45,7 +45,12 @@ async function requestV2<T = any>(path: string, options: RequestInit = {}): Prom
             localStorage.removeItem('userRole');
             window.location.href = '/login';
         }
-        throw new Error(json?.error || json?.message || `HTTP ${res.status}`);
+        const rawErr = json?.error;
+        const msg =
+            typeof rawErr === 'string'
+                ? rawErr
+                : rawErr?.error || rawErr?.message || json?.message || `HTTP ${res.status}`;
+        throw new Error(msg);
     }
 
     return json as T;
@@ -94,12 +99,32 @@ export interface V2RecordPaymentPayload {
 }
 
 export const apiV2 = {
-    list: <T = any>(resource: V2Resource, params?: { limit?: number; search?: string }) => {
+    list: <T = any>(
+        resource: V2Resource,
+        params?: {
+            page?: number;
+            limit?: number;
+            search?: string;
+            conflictsOnly?: boolean;
+            doctor_id?: string;
+            type?: string;
+            status?: string;
+            from_date?: string;
+            to_date?: string;
+        },
+    ) => {
         const qs = new URLSearchParams();
+        if (params?.page) qs.set('page', String(params.page));
         if (params?.limit) qs.set('limit', String(params.limit));
         if (params?.search) qs.set('search', params.search);
+        if (params?.conflictsOnly) qs.set('conflicts_only', 'true');
+        if (params?.doctor_id) qs.set('doctor_id', params.doctor_id);
+        if (params?.type) qs.set('type', params.type);
+        if (params?.status) qs.set('status', params.status);
+        if (params?.from_date) qs.set('from_date', params.from_date);
+        if (params?.to_date) qs.set('to_date', params.to_date);
         const query = qs.toString() ? `?${qs.toString()}` : '';
-        return requestV2<{ success: boolean; data: T[]; doctors?: any[]; total: number }>(`/${resource}${query}`);
+        return requestV2<{ success: boolean; data: T[]; doctors?: any[]; total: number; page?: number; totalPages?: number; conflictCount?: number }>(`/${resource}${query}`);
     },
 
     create: <T = any>(resource: V2Resource, payload: Record<string, any>) =>
@@ -128,6 +153,23 @@ export const apiV2 = {
             },
         ),
 
+    previewPatientImport: (rows: Record<string, any>[]) =>
+        requestV2<{
+            success: boolean;
+            summary: { total: number; green: number; yellow: number; red: number };
+            rows: Array<{
+                rowNumber: number;
+                color: 'green' | 'yellow' | 'red';
+                reason: string;
+                existingId?: string | null;
+                existingUhid?: string | null;
+                normalized: Record<string, any>;
+            }>;
+        }>('/patients/import-preview', {
+            method: 'POST',
+            body: JSON.stringify({ rows }),
+        }),
+
     getExpenseVendors: () =>
         requestV2<{ success: boolean; data: string[] }>('/expenses/vendors'),
 
@@ -145,6 +187,48 @@ export const apiV2 = {
         return requestV2<{ success: boolean; data: V2DoctorLookup[] }>(`/op-visits/doctors${query}`);
     },
 
+    getOpVisitAvailableSlots: (doctorId: string, date: string) => {
+        const qs = new URLSearchParams({ doctor_id: doctorId, date });
+        return requestV2<{
+            success: boolean;
+            date: string;
+            doctor_id: string;
+            on_leave: boolean;
+            leave_reason: string;
+            sessions: Array<{
+                session_name: string;
+                room_number: string | null;
+                start_time: string;
+                end_time: string;
+                slots: Array<{
+                    time: string;
+                    label: string;
+                    available: boolean;
+                    bookedCount: number;
+                    capacity: number;
+                }>;
+            }>;
+        }>(`/op-visits/available-slots?${qs.toString()}`);
+    },
+
+    saveDoctorPlan: (payload: {
+        doctor_id?: string;
+        doctor_name?: string;
+        days: number[];
+        sessions: Array<{
+            session_name: string;
+            start_time: string;
+            end_time: string;
+            slot_duration_minutes?: number;
+            room_number?: string;
+        }>;
+        replace_existing?: boolean;
+    }) =>
+        requestV2<{ success: boolean; data: any[]; created: number; impactedCount: number }>('/doctors/plan', {
+            method: 'POST',
+            body: JSON.stringify(payload),
+        }),
+
     getBillingPayments: (billingId: string) =>
         requestV2<{ success: boolean; data: V2BillingPayment[]; bill: any }>(`/billing/${billingId}/payments`),
 
@@ -153,4 +237,21 @@ export const apiV2 = {
             method: 'POST',
             body: JSON.stringify(payload),
         }),
+
+    getDashboardSummary: (params?: { clinic_id?: string; month?: string; from?: string; to?: string }) => {
+        const qs = new URLSearchParams();
+        if (params?.clinic_id) qs.set('clinic_id', params.clinic_id);
+        if (params?.month) qs.set('month', params.month);
+        if (params?.from) qs.set('from', params.from);
+        if (params?.to) qs.set('to', params.to);
+        const query = qs.toString() ? `?${qs.toString()}` : '';
+        return requestV2<{
+            success: boolean;
+            role: 'admin' | 'doctor' | 'nurse' | 'cashier' | 'front_desk';
+            period: { today: string; month: string; from: string; to: string };
+            clinics: Array<{ id: string; name: string; branch_code?: string }>;
+            kpis: Record<string, any>;
+            slices: Record<string, any>;
+        }>(`/dashboard/summary${query}`);
+    },
 };

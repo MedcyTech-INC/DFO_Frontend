@@ -19,12 +19,18 @@ export interface GridColumn {
     emptyOptionLabel?: string;
     onSelectOption?: (value: string, option: GridSelectOption | undefined) => Record<string, any>;
     readOnly?: boolean;
+    required?: boolean;
+    min?: number;
+    max?: number;
+    maxLength?: number;
+    exactDigits?: number;
+    isEmail?: boolean;
     width?: string;
     placeholder?: string;
     datalistId?: string;
     searchSelect?: {
-        fetchOptions: (query: string) => Promise<SearchSelectOption[]>;
-        onSelect: (option: SearchSelectOption) => Record<string, any>;
+        fetchOptions: (query: string, row?: Record<string, any>) => Promise<SearchSelectOption[]>;
+        onSelect: (option: SearchSelectOption, row?: Record<string, any>) => Record<string, any>;
         onChangeClear?: Record<string, any>;
         emptyText?: string;
     };
@@ -45,8 +51,11 @@ interface ExcelGridProps {
     onCreateRow?: (newRow: Record<string, any>) => Promise<void>;
     onDeleteRow?: (rowId: string) => Promise<void>;
     onImportRows?: (rows: Record<string, any>[], overwrite: boolean) => Promise<{ inserted: number; updated: number; skipped: number; errors?: any[] }>;
+    onPreviewImportFile?: (rows: Record<string, any>[]) => Promise<void>;
+    onDownloadFormat?: () => void;
     datalistOptions?: Record<string, string[]>;
     defaultNewRow?: Record<string, any>;
+    computeNewRow?: (row: Record<string, any>) => Record<string, any>;
     extraHeader?: React.ReactNode;
     expandedRowId?: string | null;
     onToggleExpandRow?: (row: Record<string, any>) => void;
@@ -55,6 +64,17 @@ interface ExcelGridProps {
     expandColumnLabel?: string;
     expandOnRowClick?: boolean;
     renderCell?: (col: GridColumn, row: Record<string, any>, displayVal: string) => React.ReactNode;
+    renderNewRowCell?: (
+        col: GridColumn,
+        newRow: Record<string, any>,
+        updateNewRow: (patch: Record<string, any>) => void,
+    ) => React.ReactNode | undefined;
+    getRowClassName?: (row: Record<string, any>) => string;
+    page?: number;
+    totalPages?: number;
+    totalRows?: number;
+    onPageChange?: (nextPage: number) => void;
+    onExportRequest?: (requestedLimit: number) => Promise<Record<string, any>[]>;
 }
 
 export const ExcelGrid: React.FC<ExcelGridProps> = ({
@@ -72,8 +92,11 @@ export const ExcelGrid: React.FC<ExcelGridProps> = ({
     onCreateRow,
     onDeleteRow,
     onImportRows,
+    onPreviewImportFile,
+    onDownloadFormat,
     datalistOptions = {},
     defaultNewRow = {},
+    computeNewRow,
     extraHeader,
     expandedRowId = null,
     onToggleExpandRow,
@@ -82,6 +105,13 @@ export const ExcelGrid: React.FC<ExcelGridProps> = ({
     expandColumnLabel = '',
     expandOnRowClick = false,
     renderCell,
+    renderNewRowCell,
+    getRowClassName,
+    page = 1,
+    totalPages = 1,
+    totalRows,
+    onPageChange,
+    onExportRequest,
 }) => {
     const [activeCell, setActiveCell] = useState<{ rowIdx: number; colIdx: number } | null>(null);
     const [editValue, setEditValue] = useState<string>('');
@@ -89,6 +119,8 @@ export const ExcelGrid: React.FC<ExcelGridProps> = ({
     const [overwriteImport, setOverwriteImport] = useState(false);
     const [isImporting, setIsImporting] = useState(false);
     const [isSavingNew, setIsSavingNew] = useState(false);
+    const [isExporting, setIsExporting] = useState(false);
+    const [skipPageInput, setSkipPageInput] = useState('');
     const fileInputRef = useRef<HTMLInputElement>(null);
     const editExtraPatchRef = useRef<Record<string, any>>({});
 
@@ -107,7 +139,7 @@ export const ExcelGrid: React.FC<ExcelGridProps> = ({
             setActiveCell(null);
             return;
         }
-        const patch = col.searchSelect.onSelect(opt);
+        const patch = col.searchSelect.onSelect(opt, row);
         editExtraPatchRef.current = {};
         setActiveCell(null);
         try {
@@ -136,8 +168,37 @@ export const ExcelGrid: React.FC<ExcelGridProps> = ({
         let nextVal: any = editValue;
         if (col.type === 'number') {
             nextVal = editValue === '' ? 0 : Number(editValue);
+            if (!Number.isFinite(nextVal) || (col.min !== undefined && nextVal < col.min) || (col.max !== undefined && nextVal > col.max)) {
+                const rangeMsg = col.min !== undefined && col.max !== undefined
+                    ? `between ${col.min} and ${col.max}`
+                    : col.min !== undefined
+                        ? `>= ${col.min}`
+                        : `<= ${col.max}`;
+                toast.error(`${col.label} must be ${rangeMsg}`);
+                editExtraPatchRef.current = {};
+                setActiveCell(null);
+                return;
+            }
         } else if (col.type === 'boolean') {
             nextVal = editValue.toLowerCase() === 'true' || editValue === '1' || editValue.toLowerCase() === 'yes';
+        } else {
+            const trimmed = String(nextVal ?? '').trim();
+            if (col.exactDigits && trimmed) {
+                const digits = trimmed.replace(/\D/g, '');
+                if (digits.length !== col.exactDigits || /^0+$/.test(digits)) {
+                    toast.error(`${col.label} must be ${col.exactDigits} valid digits`);
+                    editExtraPatchRef.current = {};
+                    setActiveCell(null);
+                    return;
+                }
+                nextVal = digits;
+            }
+            if (col.isEmail && trimmed && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed)) {
+                toast.error(`Invalid ${col.label} format`);
+                editExtraPatchRef.current = {};
+                setActiveCell(null);
+                return;
+            }
         }
 
         const extraPatch = editExtraPatchRef.current;
@@ -170,12 +231,54 @@ export const ExcelGrid: React.FC<ExcelGridProps> = ({
         setActiveCell(null);
     };
 
+    const updateNewRowState = (updater: (prev: Record<string, any>) => Record<string, any>) => {
+        setNewRow((prev) => {
+            const next = updater(prev);
+            return computeNewRow ? computeNewRow(next) : next;
+        });
+    };
+
     const handleAddRowSubmit = async (e?: React.FormEvent) => {
         if (e) e.preventDefault();
         if (!onCreateRow) return;
+        const merged = { ...defaultNewRow, ...newRow };
+        for (const col of columns) {
+            if (col.required) {
+                const rawVal = merged[col.key];
+                if (rawVal === undefined || rawVal === null || String(rawVal).trim() === '') {
+                    toast.error(`${col.label} is required`);
+                    return;
+                }
+            }
+            if (col.type === 'number' && merged[col.key] !== undefined && merged[col.key] !== '') {
+                const num = Number(merged[col.key]);
+                if (!Number.isFinite(num) || (col.min !== undefined && num < col.min) || (col.max !== undefined && num > col.max)) {
+                    const rangeMsg = col.min !== undefined && col.max !== undefined
+                        ? `between ${col.min} and ${col.max}`
+                        : col.min !== undefined
+                            ? `>= ${col.min}`
+                            : `<= ${col.max}`;
+                    toast.error(`${col.label} must be ${rangeMsg}`);
+                    return;
+                }
+            }
+            const strVal = String(merged[col.key] ?? '').trim();
+            if (col.exactDigits && strVal) {
+                const digits = strVal.replace(/\D/g, '');
+                if (digits.length !== col.exactDigits || /^0+$/.test(digits)) {
+                    toast.error(`${col.label} must be ${col.exactDigits} valid digits`);
+                    return;
+                }
+                merged[col.key] = digits;
+            }
+            if (col.isEmail && strVal && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(strVal)) {
+                toast.error(`Invalid ${col.label} format`);
+                return;
+            }
+        }
         try {
             setIsSavingNew(true);
-            await onCreateRow({ ...defaultNewRow, ...newRow });
+            await onCreateRow(merged);
             setNewRow(defaultNewRow);
             toast.success('Row added');
         } catch (err: any) {
@@ -185,8 +288,30 @@ export const ExcelGrid: React.FC<ExcelGridProps> = ({
         }
     };
 
-    const handleExportExcel = () => {
-        const exportData = rows.map((r) => {
+    const handleExportExcel = async () => {
+        const knownTotal = totalRows ?? rows.length;
+        let targetRows = rows;
+
+        if (onExportRequest) {
+            const answer = window.prompt(
+                `How many rows do you want to export? (Total matching: ${knownTotal})`,
+                String(knownTotal || rows.length),
+            );
+            if (answer === null) return;
+            const parsedLimit = Math.min(5000, Math.max(1, Number(answer) || knownTotal || 500));
+            try {
+                setIsExporting(true);
+                targetRows = await onExportRequest(parsedLimit);
+            } catch (err: any) {
+                toast.error(err?.message || 'Failed to fetch rows for export');
+                setIsExporting(false);
+                return;
+            } finally {
+                setIsExporting(false);
+            }
+        }
+
+        const exportData = targetRows.map((r) => {
             const obj: Record<string, any> = {};
             for (const c of columns) {
                 obj[c.key] = r[c.key] ?? '';
@@ -202,7 +327,7 @@ export const ExcelGrid: React.FC<ExcelGridProps> = ({
 
     const handleImportFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
         const file = e.target.files?.[0];
-        if (!file || !onImportRows) return;
+        if (!file || (!onImportRows && !onPreviewImportFile)) return;
         try {
             setIsImporting(true);
             const buf = await file.arrayBuffer();
@@ -213,7 +338,11 @@ export const ExcelGrid: React.FC<ExcelGridProps> = ({
                 toast.error('Spreadsheet is empty');
                 return;
             }
-            const res = await onImportRows(parsed, overwriteImport);
+            if (onPreviewImportFile) {
+                await onPreviewImportFile(parsed);
+                return;
+            }
+            const res = await onImportRows!(parsed, overwriteImport);
             toast.success(`Imported: ${res.inserted} added, ${res.updated} updated, ${res.skipped} skipped`);
             if (res.errors && res.errors.length > 0) {
                 toast.error(`${res.errors.length} row(s) had errors`);
@@ -261,17 +390,30 @@ export const ExcelGrid: React.FC<ExcelGridProps> = ({
                         </div>
                     )}
 
-                    {onImportRows && (
+                    {onDownloadFormat && (
+                        <button
+                            type="button"
+                            onClick={onDownloadFormat}
+                            className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700"
+                        >
+                            <Download size={13} />
+                            Format .xlsx
+                        </button>
+                    )}
+
+                    {(onImportRows || onPreviewImportFile) && (
                         <>
-                            <label className="flex items-center gap-1.5 text-xs text-slate-600 px-2 py-1.5 rounded-xl border border-slate-200 bg-slate-50 cursor-pointer select-none">
-                                <input
-                                    type="checkbox"
-                                    checked={overwriteImport}
-                                    onChange={(e) => setOverwriteImport(e.target.checked)}
-                                    className="rounded"
-                                />
-                                <span>Overwrite</span>
-                            </label>
+                            {!onPreviewImportFile && (
+                                <label className="flex items-center gap-1.5 text-xs text-slate-600 px-2 py-1.5 rounded-xl border border-slate-200 bg-slate-50 cursor-pointer select-none">
+                                    <input
+                                        type="checkbox"
+                                        checked={overwriteImport}
+                                        onChange={(e) => setOverwriteImport(e.target.checked)}
+                                        className="rounded"
+                                    />
+                                    <span>Overwrite</span>
+                                </label>
+                            )}
                             <input
                                 ref={fileInputRef}
                                 type="file"
@@ -293,11 +435,12 @@ export const ExcelGrid: React.FC<ExcelGridProps> = ({
 
                     <button
                         type="button"
+                        disabled={isExporting}
                         onClick={handleExportExcel}
-                        className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold"
+                        className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-xs font-semibold"
                     >
                         <Download size={13} />
-                        Export .xlsx
+                        {isExporting ? 'Exporting...' : 'Export .xlsx'}
                     </button>
 
                     {onRefresh && (
@@ -331,9 +474,12 @@ export const ExcelGrid: React.FC<ExcelGridProps> = ({
                                     <th
                                         key={col.key}
                                         style={col.width ? { minWidth: col.width } : undefined}
-                                        className="px-2.5 py-2 text-[11px] font-bold text-slate-700 uppercase tracking-wider border-r border-slate-200 whitespace-nowrap"
+                                        className={`px-2.5 py-2 text-[11px] font-bold uppercase tracking-wider border-r border-slate-200 whitespace-nowrap ${
+                                            col.required ? 'text-rose-700 bg-rose-50/70' : 'text-slate-700'
+                                        }`}
                                     >
                                         {col.label}
+                                        {col.required && <span className="text-rose-600 ml-0.5">*</span>}
                                     </th>
                                 ))}
                                 {onDeleteRow && (
@@ -342,9 +488,129 @@ export const ExcelGrid: React.FC<ExcelGridProps> = ({
                             </tr>
                         </thead>
                         <tbody className="divide-y divide-slate-100">
+                            {/* Quick Add Row (Pinned at Top) */}
+                            {onCreateRow && (
+                                <tr className="bg-emerald-50/60 border-b-2 border-emerald-200">
+                                    <td className="px-2 py-1.5 text-center">
+                                        <button
+                                            type="button"
+                                            disabled={isSavingNew}
+                                            onClick={() => handleAddRowSubmit()}
+                                            className="p-1 rounded bg-emerald-600 hover:bg-emerald-700 text-white"
+                                            title="Add row"
+                                        >
+                                            <Plus size={12} />
+                                        </button>
+                                    </td>
+                                    {hasExpandableRows && <td className="border-r border-slate-200" />}
+                                    {columns.map((col) => {
+                                        const customNewCell = renderNewRowCell
+                                            ? renderNewRowCell(col, newRow, (patch) =>
+                                                  updateNewRowState((prev) => ({ ...prev, ...patch })),
+                                              )
+                                            : undefined;
+                                        return (
+                                        <td key={col.key} className="px-1.5 py-1 border-r border-slate-200">
+                                            {customNewCell !== undefined ? (
+                                                customNewCell
+                                            ) : col.readOnly ? (
+                                                <span className="text-[11px] font-semibold text-slate-600">
+                                                    {newRow[col.key] !== undefined && newRow[col.key] !== '' ? String(newRow[col.key]) : <span className="text-[10px] text-slate-400 italic">auto</span>}
+                                                </span>
+                                            ) : col.searchSelect ? (
+                                                <SearchSelectInput
+                                                    placeholder={col.placeholder || col.label}
+                                                    emptyText={col.searchSelect.emptyText}
+                                                    value={newRow[col.key] ?? ''}
+                                                    fetchOptions={(q) => col.searchSelect!.fetchOptions(q, newRow)}
+                                                    onChange={(val) =>
+                                                        updateNewRowState((prev) => ({
+                                                            ...prev,
+                                                            ...(col.searchSelect?.onChangeClear || {}),
+                                                            [col.key]: val,
+                                                        }))
+                                                    }
+                                                    onSelect={(opt) =>
+                                                        updateNewRowState((prev) => ({
+                                                            ...prev,
+                                                            ...col.searchSelect!.onSelect(opt, prev),
+                                                        }))
+                                                    }
+                                                    onEnter={() => handleAddRowSubmit()}
+                                                    className="w-full px-1.5 py-1 border border-slate-200 rounded bg-white text-xs outline-none focus:border-emerald-500"
+                                                />
+                                            ) : col.type === 'select' && (col.selectOptions || col.options) ? (
+                                                (() => {
+                                                    const selectOpts = col.selectOptions
+                                                        ? col.selectOptions
+                                                        : (col.options || []).map((opt) => ({ value: opt, label: opt }));
+                                                    const currentVal =
+                                                        col.emptyOptionLabel !== undefined
+                                                            ? (newRow[col.key] ?? '')
+                                                            : (newRow[col.key] ?? selectOpts[0]?.value ?? '');
+                                                    const hasCurrent = !currentVal || selectOpts.some((opt) => opt.value === currentVal);
+                                                    return (
+                                                        <select
+                                                            value={currentVal}
+                                                            onChange={(e) => {
+                                                                const nextVal = e.target.value;
+                                                                if (col.onSelectOption) {
+                                                                    const matched = selectOpts.find((o) => o.value === nextVal);
+                                                                    updateNewRowState((prev) => ({
+                                                                        ...prev,
+                                                                        ...col.onSelectOption!(nextVal, matched),
+                                                                    }));
+                                                                } else {
+                                                                    updateNewRowState((prev) => ({ ...prev, [col.key]: nextVal }));
+                                                                }
+                                                            }}
+                                                            className="w-full px-1.5 py-1 border border-slate-200 rounded bg-white text-xs outline-none focus:border-emerald-500"
+                                                        >
+                                                            {col.emptyOptionLabel !== undefined && (
+                                                                <option value="">{col.emptyOptionLabel}</option>
+                                                            )}
+                                                            {!hasCurrent && (
+                                                                <option value={currentVal}>{currentVal}</option>
+                                                            )}
+                                                            {selectOpts.map((opt) => (
+                                                                <option key={opt.value} value={opt.value}>{opt.label}</option>
+                                                            ))}
+                                                        </select>
+                                                    );
+                                                })()
+                                            ) : (
+                                                <input
+                                                    type={col.type === 'number' ? 'number' : col.type === 'date' ? 'date' : 'text'}
+                                                    min={col.type === 'number' ? col.min : undefined}
+                                                    max={col.type === 'number' ? col.max : undefined}
+                                                    maxLength={col.maxLength}
+                                                    list={col.datalistId}
+                                                    placeholder={col.placeholder || (col.required ? `${col.label} *` : col.label)}
+                                                    value={newRow[col.key] ?? ''}
+                                                    onChange={(e) => updateNewRowState((prev) => ({ ...prev, [col.key]: e.target.value }))}
+                                                    onKeyDown={(e) => {
+                                                        if (e.key === 'Enter') {
+                                                            e.preventDefault();
+                                                            handleAddRowSubmit();
+                                                        }
+                                                    }}
+                                                    className={`w-full px-1.5 py-1 border rounded text-xs outline-none ${
+                                                        col.required && !String(newRow[col.key] ?? '').trim()
+                                                            ? 'border-rose-300 bg-rose-50/60 focus:border-rose-500 placeholder:text-rose-400'
+                                                            : 'border-slate-200 bg-white focus:border-emerald-500'
+                                                    }`}
+                                                />
+                                            )}
+                                        </td>
+                                    )})}
+                                    {onDeleteRow && <td />}
+                                </tr>
+                            )}
+
                             {rows.map((row, rowIdx) => {
                                 const isExpanded = hasExpandableRows && expandedRowId === row.id;
                                 const isRowEditing = activeCell?.rowIdx === rowIdx;
+                                const customRowClass = getRowClassName ? getRowClassName(row) : '';
                                 return (
                                 <React.Fragment key={row.id || rowIdx}>
                                 <tr
@@ -353,12 +619,12 @@ export const ExcelGrid: React.FC<ExcelGridProps> = ({
                                             ? () => onToggleExpandRow!(row)
                                             : undefined
                                     }
-                                    className={`${isExpanded ? 'bg-blue-50/40' : 'hover:bg-blue-50/30'} ${
+                                    className={`${customRowClass || (isExpanded ? 'bg-blue-50/40' : 'hover:bg-blue-50/30')} ${
                                         hasExpandableRows && expandOnRowClick ? 'cursor-pointer' : ''
                                     }`}
                                 >
                                     <td className="px-2.5 py-1.5 text-[10px] text-slate-400 border-r border-slate-100 text-center bg-slate-50/60">
-                                        {rowIdx + 1}
+                                        {(page - 1) * 100 + rowIdx + 1}
                                     </td>
                                     {hasExpandableRows && (
                                         <td className="px-1.5 py-1 border-r border-slate-100 text-center">
@@ -416,7 +682,7 @@ export const ExcelGrid: React.FC<ExcelGridProps> = ({
                                                             value={editValue}
                                                             placeholder={col.placeholder || col.label}
                                                             emptyText={col.searchSelect.emptyText}
-                                                            fetchOptions={col.searchSelect.fetchOptions}
+                                                            fetchOptions={(q) => col.searchSelect!.fetchOptions(q, row)}
                                                             onChange={(val) => {
                                                                 setEditValue(val);
                                                                 if (col.searchSelect?.onChangeClear) {
@@ -484,6 +750,9 @@ export const ExcelGrid: React.FC<ExcelGridProps> = ({
                                                         <input
                                                             autoFocus
                                                             type={col.type === 'number' ? 'number' : col.type === 'date' ? 'date' : 'text'}
+                                                            min={col.type === 'number' ? col.min : undefined}
+                                                            max={col.type === 'number' ? col.max : undefined}
+                                                            maxLength={col.maxLength}
                                                             list={col.datalistId}
                                                             value={editValue}
                                                             onChange={(e) => setEditValue(e.target.value)}
@@ -532,118 +801,72 @@ export const ExcelGrid: React.FC<ExcelGridProps> = ({
                                 </React.Fragment>
                                 );
                             })}
-
-                            {/* Quick Add Row */}
-                            {onCreateRow && (
-                                <tr className="bg-emerald-50/40 border-t-2 border-emerald-200">
-                                    <td className="px-2 py-1.5 text-center">
-                                        <button
-                                            type="button"
-                                            disabled={isSavingNew}
-                                            onClick={() => handleAddRowSubmit()}
-                                            className="p-1 rounded bg-emerald-600 hover:bg-emerald-700 text-white"
-                                            title="Add row"
-                                        >
-                                            <Plus size={12} />
-                                        </button>
-                                    </td>
-                                    {hasExpandableRows && <td className="border-r border-slate-200" />}
-                                    {columns.map((col) => (
-                                        <td key={col.key} className="px-1.5 py-1 border-r border-slate-200">
-                                            {col.readOnly ? (
-                                                <span className="text-[10px] text-slate-400 italic">auto</span>
-                                            ) : col.searchSelect ? (
-                                                <SearchSelectInput
-                                                    placeholder={col.placeholder || col.label}
-                                                    emptyText={col.searchSelect.emptyText}
-                                                    value={newRow[col.key] ?? ''}
-                                                    fetchOptions={col.searchSelect.fetchOptions}
-                                                    onChange={(val) =>
-                                                        setNewRow((prev) => ({
-                                                            ...prev,
-                                                            ...(col.searchSelect?.onChangeClear || {}),
-                                                            [col.key]: val,
-                                                        }))
-                                                    }
-                                                    onSelect={(opt) =>
-                                                        setNewRow((prev) => ({
-                                                            ...prev,
-                                                            ...col.searchSelect!.onSelect(opt),
-                                                        }))
-                                                    }
-                                                    onEnter={() => handleAddRowSubmit()}
-                                                    className="w-full px-1.5 py-1 border border-slate-200 rounded bg-white text-xs outline-none focus:border-emerald-500"
-                                                />
-                                            ) : col.type === 'select' && (col.selectOptions || col.options) ? (
-                                                (() => {
-                                                    const selectOpts = col.selectOptions
-                                                        ? col.selectOptions
-                                                        : (col.options || []).map((opt) => ({ value: opt, label: opt }));
-                                                    const currentVal =
-                                                        col.emptyOptionLabel !== undefined
-                                                            ? (newRow[col.key] ?? '')
-                                                            : (newRow[col.key] ?? selectOpts[0]?.value ?? '');
-                                                    const hasCurrent = !currentVal || selectOpts.some((opt) => opt.value === currentVal);
-                                                    return (
-                                                        <select
-                                                            value={currentVal}
-                                                            onChange={(e) => {
-                                                                const nextVal = e.target.value;
-                                                                if (col.onSelectOption) {
-                                                                    const matched = selectOpts.find((o) => o.value === nextVal);
-                                                                    setNewRow((prev) => ({
-                                                                        ...prev,
-                                                                        ...col.onSelectOption!(nextVal, matched),
-                                                                    }));
-                                                                } else {
-                                                                    setNewRow((prev) => ({ ...prev, [col.key]: nextVal }));
-                                                                }
-                                                            }}
-                                                            className="w-full px-1.5 py-1 border border-slate-200 rounded bg-white text-xs outline-none focus:border-emerald-500"
-                                                        >
-                                                            {col.emptyOptionLabel !== undefined && (
-                                                                <option value="">{col.emptyOptionLabel}</option>
-                                                            )}
-                                                            {!hasCurrent && (
-                                                                <option value={currentVal}>{currentVal}</option>
-                                                            )}
-                                                            {selectOpts.map((opt) => (
-                                                                <option key={opt.value} value={opt.value}>{opt.label}</option>
-                                                            ))}
-                                                        </select>
-                                                    );
-                                                })()
-                                            ) : (
-                                                <input
-                                                    type={col.type === 'number' ? 'number' : col.type === 'date' ? 'date' : 'text'}
-                                                    list={col.datalistId}
-                                                    placeholder={col.placeholder || col.label}
-                                                    value={newRow[col.key] ?? ''}
-                                                    onChange={(e) => setNewRow((prev) => ({ ...prev, [col.key]: e.target.value }))}
-                                                    onKeyDown={(e) => {
-                                                        if (e.key === 'Enter') {
-                                                            e.preventDefault();
-                                                            handleAddRowSubmit();
-                                                        }
-                                                    }}
-                                                    className="w-full px-1.5 py-1 border border-slate-200 rounded bg-white text-xs outline-none focus:border-emerald-500"
-                                                />
-                                            )}
-                                        </td>
-                                    ))}
-                                    {onDeleteRow && <td />}
-                                </tr>
-                            )}
                         </tbody>
                     </table>
                 </div>
-                <div className="px-4 py-2 bg-slate-50 border-t border-slate-200 text-[11px] text-slate-500 flex items-center justify-between">
+                <div className="px-4 py-2.5 bg-slate-50 border-t border-slate-200 text-[11px] text-slate-500 flex flex-wrap items-center justify-between gap-2">
                     <span>
                         {hasExpandableRows && expandOnRowClick
                             ? 'Click any row to view/add payments · Double-click any cell to edit inline · Tab = next cell · Enter = save & down'
                             : 'Click any cell to edit inline · Tab = next cell · Enter = save & down'}
+                        {' · '}
+                        <span className="text-rose-600 font-semibold">* Required fields</span>
                     </span>
-                    <span>{rows.length} rows</span>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                        {onPageChange && totalPages > 1 && (
+                            <>
+                                <button
+                                    type="button"
+                                    disabled={page <= 1}
+                                    onClick={() => onPageChange(Math.max(1, page - 1))}
+                                    className="px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 disabled:opacity-40 font-semibold text-slate-700"
+                                >
+                                    Prev
+                                </button>
+                                <span className="font-semibold text-slate-700">
+                                    Page {page} of {totalPages}
+                                </span>
+                                <button
+                                    type="button"
+                                    disabled={page >= totalPages}
+                                    onClick={() => onPageChange(Math.min(totalPages, page + 1))}
+                                    className="px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 disabled:opacity-40 font-semibold text-slate-700"
+                                >
+                                    Next
+                                </button>
+                                <form
+                                    onSubmit={(e) => {
+                                        e.preventDefault();
+                                        const target = Math.min(totalPages, Math.max(1, Number(skipPageInput) || 1));
+                                        onPageChange(target);
+                                        setSkipPageInput('');
+                                    }}
+                                    className="flex items-center gap-1 ml-1"
+                                >
+                                    <span>Go to</span>
+                                    <input
+                                        type="number"
+                                        min={1}
+                                        max={totalPages}
+                                        value={skipPageInput}
+                                        onChange={(e) => setSkipPageInput(e.target.value)}
+                                        placeholder={String(page)}
+                                        className="w-14 px-1.5 py-0.5 rounded border border-slate-200 bg-white text-center text-xs outline-none focus:border-slate-400"
+                                    />
+                                    <button
+                                        type="submit"
+                                        className="px-2 py-0.5 rounded border border-slate-200 bg-white hover:bg-slate-100 font-semibold text-slate-700"
+                                    >
+                                        Go
+                                    </button>
+                                </form>
+                            </>
+                        )}
+                        <span className="font-semibold text-slate-600 ml-1">
+                            {totalRows !== undefined ? `${rows.length} of ${totalRows} rows` : `${rows.length} rows`}
+                        </span>
+                    </div>
                 </div>
             </div>
         </div>

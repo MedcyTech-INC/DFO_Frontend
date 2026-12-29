@@ -4,6 +4,7 @@ import toast from 'react-hot-toast';
 import { Download, Upload } from 'lucide-react';
 import { apiV2, V2Resource } from '../../lib/api-v2';
 import { GridColumn } from '../components/ExcelGrid';
+import { PreviewPatientRow, V2PatientImportModal } from '../components/V2PatientImportModal';
 import { PATIENT_COLUMNS } from './V2PatientsPage';
 import { BILLING_COLUMNS } from './V2BillingPage';
 import { TREATMENT_COLUMNS } from './V2TreatmentsPage';
@@ -31,6 +32,12 @@ const MODULES: ModuleSpec[] = [
 export const V2ImportExportPage: React.FC = () => {
     const [overwrite, setOverwrite] = useState(false);
     const [busyResource, setBusyResource] = useState<string | null>(null);
+    const [patientRawRows, setPatientRawRows] = useState<Record<string, any>[]>([]);
+    const [patientPreview, setPatientPreview] = useState<{
+        isOpen: boolean;
+        summary: { total: number; green: number; yellow: number; red: number };
+        rows: PreviewPatientRow[];
+    }>({ isOpen: false, summary: { total: 0, green: 0, yellow: 0, red: 0 }, rows: [] });
 
     const downloadTemplate = (mod: ModuleSpec) => {
         const emptyRow: Record<string, any> = {};
@@ -72,6 +79,12 @@ export const V2ImportExportPage: React.FC = () => {
             const rows = XLSX.utils.sheet_to_json<Record<string, any>>(ws, { defval: '' });
             if (rows.length === 0) {
                 toast.error('File is empty');
+                return;
+            }
+            if (mod.resource === 'patients') {
+                const prev = await apiV2.previewPatientImport(rows);
+                setPatientRawRows(rows);
+                setPatientPreview({ isOpen: true, summary: prev.summary, rows: prev.rows });
                 return;
             }
             const res = await apiV2.importRows(mod.resource, rows, overwrite);
@@ -153,6 +166,19 @@ export const V2ImportExportPage: React.FC = () => {
                     </div>
                 ))}
             </div>
+
+            <V2PatientImportModal
+                isOpen={patientPreview.isOpen}
+                summary={patientPreview.summary}
+                rows={patientPreview.rows}
+                onClose={() => setPatientPreview((p) => ({ ...p, isOpen: false }))}
+                onConfirm={async (overwriteYellow) => {
+                    const res = await apiV2.importRows('patients', patientRawRows, overwriteYellow);
+                    toast.success(`Patients: ${res.inserted} inserted, ${res.updated} updated, ${res.skipped} skipped`);
+                    setPatientPreview({ isOpen: false, summary: { total: 0, green: 0, yellow: 0, red: 0 }, rows: [] });
+                    setPatientRawRows([]);
+                }}
+            />
         </div>
     );
 };
