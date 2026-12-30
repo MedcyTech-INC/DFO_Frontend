@@ -81,21 +81,64 @@ export const LeadsView: React.FC<LeadsViewProps> = ({ leads, onUpdateLead, onOpe
         setEditFormData(prev => ({ ...prev, [field]: value }));
     };
 
-    const handleSaveChanges = () => {
+    const handleExtraDetailChange = (field: string, value: string) => {
+        setEditFormData(prev => ({
+            ...prev,
+            extra_details: {
+                ...(prev.extra_details || {}),
+                [field]: value,
+            },
+        }));
+    };
+
+    const handleSaveChanges = (): boolean => {
         if (selectedLead && editFormData) {
             if (editFormData.phone) {
-                const isValidPhone = /^\+?[1-9]\d{9,14}$/.test(editFormData.phone);
+                const isValidPhone = /^\+?[1-9]\d{9,14}$/.test(editFormData.phone.trim());
                 if (!isValidPhone) {
                     toast.error('Invalid phone number format. Must be a valid 10-15 digit number.');
-                    return;
+                    return false;
+                }
+            }
+            if (editFormData.alternativePhoneNumber && editFormData.alternativePhoneNumber.trim()) {
+                const isValidAlt = /^\+?[1-9]\d{9,14}$/.test(editFormData.alternativePhoneNumber.trim());
+                if (!isValidAlt) {
+                    toast.error('Invalid alternate phone number format.');
+                    return false;
+                }
+            }
+            if (editFormData.age !== undefined && editFormData.age !== '' && editFormData.age !== null) {
+                const ageNum = Number(editFormData.age);
+                if (!Number.isFinite(ageNum) || ageNum < 0 || ageNum > 120) {
+                    toast.error('Age must be between 0 and 120.');
+                    return false;
+                }
+            }
+            const extra = editFormData.extra_details || {};
+            if (extra.aadhar && extra.aadhar.trim()) {
+                const aadharDigits = extra.aadhar.replace(/\D/g, '');
+                if (aadharDigits.length !== 12 || /^0+$/.test(aadharDigits)) {
+                    toast.error('Aadhaar must be 12 valid digits.');
+                    return false;
+                }
+            }
+            if (extra.email && extra.email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(extra.email.trim())) {
+                toast.error('Invalid email format.');
+                return false;
+            }
+            if (extra.emergency_contact_phone && extra.emergency_contact_phone.trim()) {
+                const kinDigits = extra.emergency_contact_phone.replace(/\D/g, '');
+                if (kinDigits.length !== 10 || /^0+$/.test(kinDigits)) {
+                    toast.error('Kin Contact must be 10 valid digits.');
+                    return false;
                 }
             }
             // Create a complete Lead object by merging selectedLead with editFormData
             const updatedLead = { ...selectedLead, ...editFormData } as Lead;
             onUpdateLead(updatedLead);
-            // No need to manually update selectedLead state as it will automatically reflect 
-            // the new data from 'leads' prop once parent updates it.
+            return true;
         }
+        return false;
     };
     // Pagination State
     const [currentPage, setCurrentPage] = useState(1);
@@ -374,8 +417,8 @@ export const LeadsView: React.FC<LeadsViewProps> = ({ leads, onUpdateLead, onOpe
                                     </td>
                                     <td className="py-2.5 px-3.5">
                                         <span className={`text-[10px] font-bold px-2 py-0.5 rounded-md border whitespace-nowrap inline-flex items-center ${lead.status === 'New Inquiry' ? 'bg-amber-50 text-amber-700 border-amber-200' :
-                                            lead.status === 'Contacted' ? 'bg-blue-50 text-blue-700 border-blue-200' :
-                                                lead.status === 'Converted - Active Patient' ? 'bg-emerald-50 text-emerald-700 border-emerald-200' :
+                                            lead.status === 'Contacted' || lead.status === 'Follow-up' || lead.status === 'Follow Up' ? 'bg-blue-50 text-blue-700 border-blue-200' :
+                                                lead.status === 'Converted' || lead.status === 'Converted - Active Patient' ? 'bg-emerald-50 text-emerald-700 border-emerald-200' :
                                                     'bg-red-50 text-red-700 border-red-200'
                                             }`}>
                                             <span className="hidden sm:inline">{lead.status}</span>
@@ -442,39 +485,43 @@ export const LeadsView: React.FC<LeadsViewProps> = ({ leads, onUpdateLead, onOpe
                                         </div>
                                     </div>
 
-                                    <div className="pt-4 border-t border-brand-border flex flex-wrap gap-3">
-                                        <Button
-                                            variant="ghost"
-                                            onClick={() => onUpdateLead({ ...selectedLead, status: 'Lost' })}
-                                            className="text-brand-error hover:bg-brand-error/10 hover:text-brand-error"
-                                            title="Mark as Lost"
-                                        >
-                                            <Ban size={14} className="mr-1" /><span className="hidden sm:inline">Drop</span>
-                                        </Button>
-                                        <Button
-                                            variant={selectedLead.status === 'Stalling - Sent to CRO' ? 'primary' : 'outline'}
-                                            onClick={() => onUpdateLead({ ...selectedLead, status: selectedLead.status === 'Stalling - Sent to CRO' ? 'Contacted' : 'Stalling - Sent to CRO' })}
-                                            className="flex-1"
-                                        >
-                                            <span className="hidden sm:inline">{selectedLead.status === 'Stalling - Sent to CRO' ? 'Return to Front Desk' : 'Send to CRO'}</span>
-                                            <span className="sm:hidden">{selectedLead.status === 'Stalling - Sent to CRO' ? 'Return' : 'CRO'}</span>
-                                        </Button>
-                                        <Button
-                                            variant="primary"
-                                            onClick={() => {
-                                                navigate('/dashboard/appointments', { state: { leadToAppointment: selectedLead } });
-                                            }}
-                                            className="flex-1"
-                                        >
-                                            <Calendar size={14} className="mr-1" /> <span className="hidden sm:inline">Appointment</span><span className="sm:hidden">Book</span>
-                                        </Button>
-                                    </div>
+                                    {!String(selectedLead.status || '').toLowerCase().startsWith('converted') && (
+                                        <div className="pt-4 border-t border-brand-border flex flex-wrap gap-3">
+                                            <Button
+                                                variant="ghost"
+                                                onClick={() => onUpdateLead({ ...selectedLead, status: 'Lost' })}
+                                                className="text-brand-error hover:bg-brand-error/10 hover:text-brand-error"
+                                                title="Mark as Lost"
+                                            >
+                                                <Ban size={14} className="mr-1" /><span className="hidden sm:inline">Drop</span>
+                                            </Button>
+                                            <Button
+                                                variant={selectedLead.status === 'Stalling - Sent to CRO' ? 'primary' : 'outline'}
+                                                onClick={() => onUpdateLead({ ...selectedLead, status: selectedLead.status === 'Stalling - Sent to CRO' ? 'Contacted' : 'Stalling - Sent to CRO' })}
+                                                className="flex-1"
+                                            >
+                                                <span className="hidden sm:inline">{selectedLead.status === 'Stalling - Sent to CRO' ? 'Return to Front Desk' : 'Send to CRO'}</span>
+                                                <span className="sm:hidden">{selectedLead.status === 'Stalling - Sent to CRO' ? 'Return' : 'CRO'}</span>
+                                            </Button>
+                                            <Button
+                                                variant="primary"
+                                                onClick={() => {
+                                                    navigate('/dashboard/appointments', { state: { leadToAppointment: selectedLead } });
+                                                }}
+                                                className="flex-1"
+                                            >
+                                                <Calendar size={14} className="mr-1" /> <span className="hidden sm:inline">Appointment</span><span className="sm:hidden">Book</span>
+                                            </Button>
+                                        </div>
+                                    )}
                                 </Card>
 
                                 <Card className="p-4">
                                     <div className="flex justify-between items-center mb-4">
                                         <h3 className="text-xs font-bold text-brand-textSecondary uppercase">Demographics & Clinical</h3>
-                                        {!isEditing ? (
+                                        {String(selectedLead.status || '').toLowerCase().startsWith('converted') ? (
+                                            <span className="text-[11px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded">Converted</span>
+                                        ) : !isEditing ? (
                                             <Button
                                                 variant="ghost"
                                                 size="sm"
@@ -495,8 +542,9 @@ export const LeadsView: React.FC<LeadsViewProps> = ({ leads, onUpdateLead, onOpe
                                                     variant="primary"
                                                     size="sm"
                                                     onClick={() => {
-                                                        handleSaveChanges();
-                                                        setIsEditing(false);
+                                                        if (handleSaveChanges()) {
+                                                            setIsEditing(false);
+                                                        }
                                                     }}
                                                 >
                                                     Save Changes
@@ -637,6 +685,130 @@ export const LeadsView: React.FC<LeadsViewProps> = ({ leads, onUpdateLead, onOpe
                                                 )}
                                             </div>
                                         </div>
+
+                                        {/* Progressive Patient Intake Details (stored in extra_details, keeps notes clean) */}
+                                        <div className="pt-3 mt-2 border-t border-brand-border/60 space-y-3">
+                                            <p className="text-[11px] font-bold text-brand-textSecondary uppercase tracking-wider">Saved Patient Intake Details (Pre-Conversion)</p>
+                                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                                <div>
+                                                    <label className="block text-xs font-bold text-brand-textSecondary mb-1">Aadhaar (12 digits)</label>
+                                                    {isEditing ? (
+                                                        <input
+                                                            maxLength={12}
+                                                            value={editFormData.extra_details?.aadhar || ''}
+                                                            onChange={(e) => handleExtraDetailChange('aadhar', e.target.value)}
+                                                            placeholder="12-digit Aadhaar"
+                                                            className="w-full bg-brand-bg border border-brand-border rounded-lg px-3 py-2 text-sm text-brand-textPrimary outline-none focus:border-brand-primary"
+                                                        />
+                                                    ) : (
+                                                        <p className="text-sm font-bold text-brand-textPrimary">{selectedLead.extra_details?.aadhar || 'N/A'}</p>
+                                                    )}
+                                                </div>
+                                                <div>
+                                                    <label className="block text-xs font-bold text-brand-textSecondary mb-1">Email</label>
+                                                    {isEditing ? (
+                                                        <input
+                                                            type="email"
+                                                            value={editFormData.extra_details?.email || ''}
+                                                            onChange={(e) => handleExtraDetailChange('email', e.target.value)}
+                                                            placeholder="name@example.com"
+                                                            className="w-full bg-brand-bg border border-brand-border rounded-lg px-3 py-2 text-sm text-brand-textPrimary outline-none focus:border-brand-primary"
+                                                        />
+                                                    ) : (
+                                                        <p className="text-sm font-bold text-brand-textPrimary">{selectedLead.extra_details?.email || 'N/A'}</p>
+                                                    )}
+                                                </div>
+                                                <div>
+                                                    <label className="block text-xs font-bold text-brand-textSecondary mb-1">DOB</label>
+                                                    {isEditing ? (
+                                                        <input
+                                                            type="date"
+                                                            value={editFormData.extra_details?.dob || ''}
+                                                            onChange={(e) => handleExtraDetailChange('dob', e.target.value)}
+                                                            className="w-full bg-brand-bg border border-brand-border rounded-lg px-3 py-2 text-sm text-brand-textPrimary outline-none focus:border-brand-primary"
+                                                        />
+                                                    ) : (
+                                                        <p className="text-sm font-bold text-brand-textPrimary">{selectedLead.extra_details?.dob || 'N/A'}</p>
+                                                    )}
+                                                </div>
+                                                <div>
+                                                    <label className="block text-xs font-bold text-brand-textSecondary mb-1">Blood Group</label>
+                                                    {isEditing ? (
+                                                        <select
+                                                            value={editFormData.extra_details?.blood_group || ''}
+                                                            onChange={(e) => handleExtraDetailChange('blood_group', e.target.value)}
+                                                            className="w-full bg-brand-bg border border-brand-border rounded-lg px-3 py-2 text-sm text-brand-textPrimary outline-none focus:border-brand-primary"
+                                                        >
+                                                            <option value="">Select</option>
+                                                            {['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'].map(b => (
+                                                                <option key={b} value={b}>{b}</option>
+                                                            ))}
+                                                        </select>
+                                                    ) : (
+                                                        <p className="text-sm font-bold text-brand-textPrimary">{selectedLead.extra_details?.blood_group || 'N/A'}</p>
+                                                    )}
+                                                </div>
+                                                <div>
+                                                    <label className="block text-xs font-bold text-brand-textSecondary mb-1">Marital Status</label>
+                                                    {isEditing ? (
+                                                        <select
+                                                            value={editFormData.extra_details?.marital_status || ''}
+                                                            onChange={(e) => handleExtraDetailChange('marital_status', e.target.value)}
+                                                            className="w-full bg-brand-bg border border-brand-border rounded-lg px-3 py-2 text-sm text-brand-textPrimary outline-none focus:border-brand-primary"
+                                                        >
+                                                            <option value="">Select</option>
+                                                            <option value="Married">Married</option>
+                                                            <option value="Single">Single</option>
+                                                            <option value="Divorced">Divorced</option>
+                                                            <option value="Widowed">Widowed</option>
+                                                            <option value="Other">Other</option>
+                                                        </select>
+                                                    ) : (
+                                                        <p className="text-sm font-bold text-brand-textPrimary">{selectedLead.extra_details?.marital_status || 'N/A'}</p>
+                                                    )}
+                                                </div>
+                                                <div>
+                                                    <label className="block text-xs font-bold text-brand-textSecondary mb-1">Kin Contact (10 digits)</label>
+                                                    {isEditing ? (
+                                                        <input
+                                                            maxLength={10}
+                                                            value={editFormData.extra_details?.emergency_contact_phone || ''}
+                                                            onChange={(e) => handleExtraDetailChange('emergency_contact_phone', e.target.value)}
+                                                            placeholder="10-digit Kin Contact"
+                                                            className="w-full bg-brand-bg border border-brand-border rounded-lg px-3 py-2 text-sm text-brand-textPrimary outline-none focus:border-brand-primary"
+                                                        />
+                                                    ) : (
+                                                        <p className="text-sm font-bold text-brand-textPrimary">{selectedLead.extra_details?.emergency_contact_phone || 'N/A'}</p>
+                                                    )}
+                                                </div>
+                                                <div>
+                                                    <label className="block text-xs font-bold text-brand-textSecondary mb-1">Guardian / Kin Name</label>
+                                                    {isEditing ? (
+                                                        <input
+                                                            value={editFormData.guardian_name || ''}
+                                                            onChange={(e) => handleInputChange('guardian_name', e.target.value)}
+                                                            placeholder="Kin Name"
+                                                            className="w-full bg-brand-bg border border-brand-border rounded-lg px-3 py-2 text-sm text-brand-textPrimary outline-none focus:border-brand-primary"
+                                                        />
+                                                    ) : (
+                                                        <p className="text-sm font-bold text-brand-textPrimary">{selectedLead.guardian_name || 'N/A'}</p>
+                                                    )}
+                                                </div>
+                                                <div>
+                                                    <label className="block text-xs font-bold text-brand-textSecondary mb-1">Street / Address</label>
+                                                    {isEditing ? (
+                                                        <input
+                                                            value={editFormData.extra_details?.street || ''}
+                                                            onChange={(e) => handleExtraDetailChange('street', e.target.value)}
+                                                            placeholder="Street / Address"
+                                                            className="w-full bg-brand-bg border border-brand-border rounded-lg px-3 py-2 text-sm text-brand-textPrimary outline-none focus:border-brand-primary"
+                                                        />
+                                                    ) : (
+                                                        <p className="text-sm font-bold text-brand-textPrimary">{selectedLead.extra_details?.street || 'N/A'}</p>
+                                                    )}
+                                                </div>
+                                            </div>
+                                        </div>
                                     </div>
                                 </Card>
                             </div>
@@ -647,13 +819,19 @@ export const LeadsView: React.FC<LeadsViewProps> = ({ leads, onUpdateLead, onOpe
 
                     {/* Footer Actions (General) */}
                     <div className="p-6 border-t border-brand-border bg-brand-bg">
-                        <Button
-                            variant="primary"
-                            onClick={() => handleConvert(selectedLead)}
-                            className="w-full"
-                        >
-                            <CheckCircle2 size={18} className="mr-2" /> Finalize Conversion & Create Patient File
-                        </Button>
+                        {String(selectedLead.status || '').toLowerCase().startsWith('converted') ? (
+                            <div className="w-full py-2.5 px-4 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-700 font-bold text-sm flex items-center justify-center">
+                                <CheckCircle2 size={18} className="mr-2" /> Already Converted to Patient
+                            </div>
+                        ) : (
+                            <Button
+                                variant="primary"
+                                onClick={() => handleConvert(selectedLead)}
+                                className="w-full"
+                            >
+                                <CheckCircle2 size={18} className="mr-2" /> Finalize Conversion & Create Patient File
+                            </Button>
+                        )}
                     </div>
                 </div>
             )}

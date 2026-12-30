@@ -29,41 +29,53 @@ export const ClinicRegistrationForm: React.FC<ClinicRegistrationFormProps> = ({ 
   // Personal Details
   const [name, setName] = useState(initialData?.name || initialData?.fullname || '');
   const [mobile, setMobile] = useState(initialData?.phone || initialData?.mobile || '');
-  const [email, setEmail] = useState(initialData?.email || '');
-  const [dob, setDob] = useState(initialData?.dob || '');
+  const [email, setEmail] = useState(initialData?.email || initialData?.extra_details?.email || '');
+  const [dob, setDob] = useState(initialData?.dob || initialData?.extra_details?.dob || '');
   const [age, setAge] = useState(initialData?.age || '');
   const [gender, setGender] = useState(initialData?.gender || '');
-  const [maritalStatus, setMaritalStatus] = useState(initialData?.marital_status || initialData?.maritalStatus || '');
-  const [bloodGroup, setBloodGroup] = useState(initialData?.bloodGroup || initialData?.blood_group || '');
-  const [aadhar, setAadhar] = useState(initialData?.aadhar || '');
-  const [address, setAddress] = useState(initialData?.address || initialData?.location || '');
+  const [maritalStatus, setMaritalStatus] = useState(initialData?.marital_status || initialData?.maritalStatus || initialData?.extra_details?.marital_status || '');
+  const [bloodGroup, setBloodGroup] = useState(initialData?.bloodGroup || initialData?.blood_group || initialData?.extra_details?.blood_group || '');
+  const [aadhar, setAadhar] = useState(initialData?.aadhar || initialData?.extra_details?.aadhar || '');
+  const [address, setAddress] = useState(initialData?.address || initialData?.extra_details?.street || initialData?.extra_details?.area || initialData?.location || '');
 
   // Emergency / Kin
   const [kinName, setKinName] = useState(initialData?.kin_name || initialData?.guardian_name || '');
   const [kinRelation, setKinRelation] = useState(initialData?.kin_relation || '');
-  const [kinPhone, setKinPhone] = useState(initialData?.kin_phone || '');
+  const [kinPhone, setKinPhone] = useState(initialData?.kin_phone || initialData?.extra_details?.emergency_contact_phone || '');
 
   // Visit Details
   const [source, setSource] = useState(initialData?.source || 'Walk-In');
   const [referralDoctor, setReferralDoctor] = useState(initialData?.referralDoctor || initialData?.referral_doctor || '');
   const [doctorId, setDoctorId] = useState(initialData?.doctorId || initialData?.doctor_id || '');
   const [visitReason, setVisitReason] = useState(initialData?.visitReason || initialData?.visit_reason || initialData?.problem || '');
+  const [leadDecisionModal, setLeadDecisionModal] = useState<{
+    payload: Record<string, any>;
+    lead: { id: string; name: string; phone: string; status: string; source?: string; problem?: string };
+  } | null>(null);
 
   // Sync state if initialData changes
   useEffect(() => {
     if (initialData) {
       if (initialData.name || initialData.fullname) setName(initialData.name || initialData.fullname || '');
       if (initialData.phone || initialData.mobile) setMobile(initialData.phone || initialData.mobile || '');
-      if (initialData.email) setEmail(initialData.email || '');
-      if (initialData.dob) setDob(initialData.dob || '');
+      const extra = initialData.extra_details || {};
+      if (initialData.email || extra.email) setEmail(initialData.email || extra.email || '');
+      if (initialData.dob || extra.dob) setDob(initialData.dob || extra.dob || '');
       if (initialData.age) setAge(initialData.age || '');
       if (initialData.gender) setGender(initialData.gender || '');
-      if (initialData.marital_status || initialData.maritalStatus) setMaritalStatus(initialData.marital_status || initialData.maritalStatus || '');
-      if (initialData.bloodGroup || initialData.blood_group) setBloodGroup(initialData.bloodGroup || initialData.blood_group || '');
-      if (initialData.address || initialData.location) setAddress(initialData.address || initialData.location || '');
+      if (initialData.marital_status || initialData.maritalStatus || extra.marital_status) {
+        setMaritalStatus(initialData.marital_status || initialData.maritalStatus || extra.marital_status || '');
+      }
+      if (initialData.bloodGroup || initialData.blood_group || extra.blood_group) {
+        setBloodGroup(initialData.bloodGroup || initialData.blood_group || extra.blood_group || '');
+      }
+      if (initialData.aadhar || extra.aadhar) setAadhar(initialData.aadhar || extra.aadhar || '');
+      if (initialData.address || extra.street || extra.area || initialData.location) {
+        setAddress(initialData.address || extra.street || extra.area || initialData.location || '');
+      }
       if (initialData.kin_name || initialData.guardian_name) setKinName(initialData.kin_name || initialData.guardian_name || '');
       if (initialData.kin_relation) setKinRelation(initialData.kin_relation || '');
-      if (initialData.kin_phone) setKinPhone(initialData.kin_phone || '');
+      if (initialData.kin_phone || extra.emergency_contact_phone) setKinPhone(initialData.kin_phone || extra.emergency_contact_phone || '');
       if (initialData.source) setSource(initialData.source || 'Walk-In');
       if (initialData.referralDoctor || initialData.referral_doctor) setReferralDoctor(initialData.referralDoctor || initialData.referral_doctor || '');
       if (initialData.doctorId || initialData.doctor_id) setDoctorId(initialData.doctorId || initialData.doctor_id || '');
@@ -234,6 +246,10 @@ export const ClinicRegistrationForm: React.FC<ClinicRegistrationFormProps> = ({ 
             toast.success("Patient registered successfully!");
           }
         } catch (patientErr: any) {
+          if (patientErr?.data?.requiresLeadDecision && patientErr?.data?.matchingLead) {
+            setLeadDecisionModal({ payload: patientPayload, lead: patientErr.data.matchingLead });
+            return;
+          }
           throw patientErr;
         }
       }
@@ -493,6 +509,7 @@ export const ClinicRegistrationForm: React.FC<ClinicRegistrationFormProps> = ({ 
                     <option value="Single">Single</option>
                     <option value="Divorced">Divorced</option>
                     <option value="Widowed">Widowed</option>
+                    <option value="Other">Other</option>
                   </select>
                 </div>
                 <div>
@@ -661,6 +678,72 @@ export const ClinicRegistrationForm: React.FC<ClinicRegistrationFormProps> = ({ 
           {loading ? 'Registering...' : <><CheckCircle size={18} /> {registerOnly ? 'Register Patient' : 'Register & Check-In'}</>}
         </button>
       </div>
+
+      {leadDecisionModal && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-xl w-full max-w-md p-5 space-y-3">
+            <h3 className="text-sm font-extrabold text-slate-900">Existing Open Lead Found</h3>
+            <p className="text-xs text-slate-600">
+              A lead already exists for this phone number:
+            </p>
+            <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs space-y-1">
+              <div className="font-bold text-slate-900">{leadDecisionModal.lead.name} ({leadDecisionModal.lead.phone})</div>
+              <div className="text-slate-600">Status: <b>{leadDecisionModal.lead.status}</b></div>
+            </div>
+            <div className="flex flex-wrap justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setLeadDecisionModal(null)}
+                className="px-3 py-1.5 rounded-xl border border-slate-200 text-xs font-semibold"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  const modal = leadDecisionModal;
+                  setLeadDecisionModal(null);
+                  setLoading(true);
+                  try {
+                    const res = await api.createPatient({ ...modal.payload, lead_action: 'reject' });
+                    const pid = res?.data?.id || res?.id || res?.patientId;
+                    toast.success('Patient registered & lead marked Rejected');
+                    onSuccess(pid, undefined, res?.data);
+                  } catch (e: any) {
+                    toast.error(e?.message || 'Registration failed');
+                  } finally {
+                    setLoading(false);
+                  }
+                }}
+                className="px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold"
+              >
+                Reject Lead & Register
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  const modal = leadDecisionModal;
+                  setLeadDecisionModal(null);
+                  setLoading(true);
+                  try {
+                    const res = await api.createPatient({ ...modal.payload, lead_action: 'convert' });
+                    const pid = res?.data?.id || res?.id || res?.patientId;
+                    toast.success('Patient registered & lead marked Converted');
+                    onSuccess(pid, undefined, res?.data);
+                  } catch (e: any) {
+                    toast.error(e?.message || 'Registration failed');
+                  } finally {
+                    setLoading(false);
+                  }
+                }}
+                className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold"
+              >
+                Mark Lead Converted & Register
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

@@ -47,6 +47,19 @@ export interface Lead {
     referralRequired?: 'Yes' | 'No';
     alternativePhoneNumber?: string;
     location?: string;
+    notes?: string;
+    guardian_name?: string;
+    extra_details?: {
+        aadhar?: string;
+        dob?: string;
+        email?: string;
+        blood_group?: string;
+        marital_status?: string;
+        street?: string;
+        area?: string;
+        emergency_contact_phone?: string;
+        reason_of_visit?: string;
+    };
 }
 
 export interface Appointment {

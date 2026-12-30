@@ -43,6 +43,11 @@ export const V2PatientsPage: React.FC = () => {
         rows: PreviewPatientRow[];
     }>({ isOpen: false, summary: { total: 0, green: 0, yellow: 0, red: 0 }, rows: [] });
     const [reloadSignal, setReloadSignal] = useState(0);
+    const [leadConflict, setLeadConflict] = useState<{
+        pendingRow: Record<string, any>;
+        lead: { id: string; name: string; phone: string; status: string; source?: string; problem?: string };
+    } | null>(null);
+    const [resolvingLead, setResolvingLead] = useState(false);
     const currentUserName = (() => {
         try {
             const raw = localStorage.getItem('user');
@@ -81,6 +86,38 @@ export const V2PatientsPage: React.FC = () => {
         setReloadSignal((n) => n + 1);
     };
 
+    const handleCreatePatient = async (newRow: Record<string, any>) => {
+        try {
+            const res = await apiV2.create('patients', newRow);
+            return res.data;
+        } catch (err: any) {
+            if (err?.data?.requiresLeadDecision && err?.data?.matchingLead) {
+                setLeadConflict({ pendingRow: newRow, lead: err.data.matchingLead });
+                throw new Error('Open lead found — please choose Convert or Reject.');
+            }
+            throw err;
+        }
+    };
+
+    const handleLeadDecision = async (action: 'convert' | 'reject') => {
+        if (!leadConflict) return;
+        try {
+            setResolvingLead(true);
+            await apiV2.create('patients', { ...leadConflict.pendingRow, lead_action: action });
+            toast.success(
+                action === 'convert'
+                    ? 'Patient created & existing lead marked Converted'
+                    : 'Patient created & existing lead marked Rejected',
+            );
+            setLeadConflict(null);
+            setReloadSignal((n) => n + 1);
+        } catch (err: any) {
+            toast.error(err?.message || 'Failed to create patient');
+        } finally {
+            setResolvingLead(false);
+        }
+    };
+
     return (
         <>
             <V2ResourceGridPage
@@ -91,6 +128,7 @@ export const V2PatientsPage: React.FC = () => {
                 columns={PATIENT_COLUMNS}
                 reloadSignal={reloadSignal}
                 defaultNewRow={{ reg_by: currentUserName }}
+                onCreateRowOverride={handleCreatePatient}
                 onDownloadFormat={handleDownloadFormat}
                 onPreviewImportFile={handlePreviewImport}
             />
@@ -101,6 +139,54 @@ export const V2PatientsPage: React.FC = () => {
                 onClose={() => setPreviewData((p) => ({ ...p, isOpen: false }))}
                 onConfirm={handleConfirmImport}
             />
+
+            {leadConflict && (
+                <div className="fixed inset-0 z-50 bg-slate-950/50 flex items-center justify-center p-4">
+                    <div className="bg-white rounded-2xl border border-slate-200 shadow-xl w-full max-w-md p-5 space-y-3">
+                        <h3 className="text-sm font-extrabold text-slate-900">Existing Open Lead Found</h3>
+                        <p className="text-xs text-slate-600">
+                            A lead already exists for this phone number:
+                        </p>
+                        <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs space-y-1">
+                            <div className="font-bold text-slate-900">{leadConflict.lead.name} ({leadConflict.lead.phone})</div>
+                            <div className="text-slate-600">
+                                Status: <b>{leadConflict.lead.status}</b>
+                                {leadConflict.lead.source ? ` · Source: ${leadConflict.lead.source}` : ''}
+                            </div>
+                            {leadConflict.lead.problem && (
+                                <div className="text-slate-500">Notes: {leadConflict.lead.problem}</div>
+                            )}
+                        </div>
+                        <p className="text-xs text-slate-600">What would you like to do?</p>
+                        <div className="flex flex-wrap justify-end gap-2 pt-1">
+                            <button
+                                type="button"
+                                disabled={resolvingLead}
+                                onClick={() => setLeadConflict(null)}
+                                className="px-3 py-1.5 rounded-xl border border-slate-200 text-xs font-semibold"
+                            >
+                                Cancel
+                            </button>
+                            <button
+                                type="button"
+                                disabled={resolvingLead}
+                                onClick={() => handleLeadDecision('reject')}
+                                className="px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold"
+                            >
+                                Reject Lead & Create Patient
+                            </button>
+                            <button
+                                type="button"
+                                disabled={resolvingLead}
+                                onClick={() => handleLeadDecision('convert')}
+                                className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold"
+                            >
+                                Mark Lead Converted & Create
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            )}
         </>
     );
 };

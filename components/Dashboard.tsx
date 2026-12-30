@@ -205,7 +205,11 @@ export const Dashboard: React.FC<DashboardProps> = ({ onLogout, userRole }) => {
           problem: item.problem || item.Problem || item.presenting_problem,
           treatmentDoctor: item.treatment_doctor || item.treatmentDoctor || item.camp_doctor || item.CampDoctor,
           treatmentSuggested: item.treatment_suggested || item.treatmentSuggested || item.suggested_tx || item.SuggestedTx,
-          location: item.location || item.Location || item.city || item.City
+          location: item.location || item.Location || item.city || item.City,
+          alternativePhoneNumber: item.alternate_phone || item.alternativePhoneNumber,
+          guardian_name: item.guardian_name,
+          notes: item.notes,
+          extra_details: item.extra_details || {}
         })) : [];
         console.log('Raw Leads Data (for debugging):', leadItems[0]); // Debug log
         setLeads(mappedLeads);
@@ -478,11 +482,12 @@ export const Dashboard: React.FC<DashboardProps> = ({ onLogout, userRole }) => {
   const handleUpdateLead = async (updatedLead: Lead) => {
     try {
       // Sanitize payload: strip ID and read-only fields
-      const { id, dateAdded, treatmentDoctor, treatmentSuggested, ...rest } = updatedLead;
+      const { id, dateAdded, treatmentDoctor, treatmentSuggested, alternativePhoneNumber, ...rest } = updatedLead;
 
       // Construct payload with correct backend field names (snake_case)
       const payload = {
         ...rest,
+        alternate_phone: alternativePhoneNumber,
         treatment_doctor: treatmentDoctor,
         treatment_suggested: treatmentSuggested
       };
@@ -493,6 +498,8 @@ export const Dashboard: React.FC<DashboardProps> = ({ onLogout, userRole }) => {
         showToast("Lead assigned to CRO Desk");
       } else if (updatedLead.status === 'Converted - Active Patient') {
         showToast("Patient file created successfully");
+      } else {
+        showToast("Lead details saved");
       }
     } catch (e) {
       console.error("Failed to update lead", e);
@@ -789,7 +796,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ onLogout, userRole }) => {
                       : []),
                     { label: 'Vitals Intake', path: '/dashboard/nurse' },
                     // { label: 'Triage Console', path: '/dashboard/nurse/triage' }, // hidden from UI
-                    // { label: 'Leads Pipeline', path: '/dashboard/leads' }, // hidden from UI
+                    { label: 'Leads Pipeline', path: '/dashboard/leads' },
                     { label: 'Daily Register', path: '/dashboard/daily-register' },
                     { label: 'Queue Management', path: '/dashboard/queue' },
                     { label: 'Follow-Ups Queue', path: '/dashboard/follow-ups' },

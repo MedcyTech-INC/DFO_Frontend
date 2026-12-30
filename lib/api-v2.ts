@@ -3,6 +3,7 @@ import { API_BASE_URL } from './version';
 export type V2Resource =
     | 'clinics'
     | 'patients'
+    | 'leads'
     | 'doctors'
     | 'treatments'
     | 'op-visits'
@@ -50,7 +51,10 @@ async function requestV2<T = any>(path: string, options: RequestInit = {}): Prom
             typeof rawErr === 'string'
                 ? rawErr
                 : rawErr?.error || rawErr?.message || json?.message || `HTTP ${res.status}`;
-        throw new Error(msg);
+        const err = new Error(msg) as Error & { status?: number; data?: any };
+        err.status = res.status;
+        err.data = json;
+        throw err;
     }
 
     return json as T;
@@ -254,4 +258,65 @@ export const apiV2 = {
             slices: Record<string, any>;
         }>(`/dashboard/summary${query}`);
     },
+
+    listStaff: (params?: { clinic_id?: string; role?: string; search?: string }) => {
+        const qs = new URLSearchParams();
+        if (params?.clinic_id) qs.set('clinic_id', params.clinic_id);
+        if (params?.role) qs.set('role', params.role);
+        if (params?.search) qs.set('search', params.search);
+        const query = qs.toString() ? `?${qs.toString()}` : '';
+        return requestV2<{
+            success: boolean;
+            data: any[];
+            clinics: Array<{ id: string; name: string; branch_code?: string }>;
+            total: number;
+        }>(`/staff${query}`);
+    },
+
+    createStaff: (payload: {
+        first_name: string;
+        last_name?: string;
+        email: string;
+        password: string;
+        phone_number?: string;
+        role: string;
+        specialization?: string;
+        department?: string;
+        clinic_id?: string;
+        is_active?: boolean;
+    }) =>
+        requestV2<{ success: boolean; data: any }>('/staff', {
+            method: 'POST',
+            body: JSON.stringify(payload),
+        }),
+
+    updateStaff: (id: string, payload: Record<string, any>) =>
+        requestV2<{ success: boolean; data: any }>(`/staff/${id}`, {
+            method: 'PATCH',
+            body: JSON.stringify(payload),
+        }),
+
+    convertLead: (
+        id: string,
+        payload: {
+            name?: string;
+            mobile?: string;
+            aadhar: string;
+            age?: number | string;
+            dob?: string;
+            gender?: string;
+            marital_status?: string;
+            blood_group?: string;
+            email?: string;
+            street?: string;
+            area?: string;
+            emergency_contact_name?: string;
+            emergency_contact_phone?: string;
+            reason_of_visit?: string;
+        },
+    ) =>
+        requestV2<{ success: boolean; data: { patient: any; lead_id: string } }>(`/leads/${id}/convert`, {
+            method: 'POST',
+            body: JSON.stringify(payload),
+        }),
 };

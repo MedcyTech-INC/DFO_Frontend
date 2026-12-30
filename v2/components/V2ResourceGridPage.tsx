@@ -29,6 +29,7 @@ interface V2ResourceGridPageProps {
     };
     onListResponse?: (res: any) => void;
     onAfterChange?: () => void;
+    onCreateRowOverride?: (newRow: Record<string, any>) => Promise<Record<string, any> | null>;
     onPreviewImportFile?: (rows: Record<string, any>[]) => Promise<void>;
     onDownloadFormat?: () => void;
     reloadSignal?: number;
@@ -49,6 +50,7 @@ export const V2ResourceGridPage: React.FC<V2ResourceGridPageProps> = ({
     extraListParams,
     onListResponse,
     onAfterChange,
+    onCreateRowOverride,
     onPreviewImportFile,
     onDownloadFormat,
     reloadSignal = 0,
@@ -104,6 +106,15 @@ export const V2ResourceGridPage: React.FC<V2ResourceGridPageProps> = ({
     };
 
     const handleCreateRow = async (newRow: Record<string, any>) => {
+        if (onCreateRowOverride) {
+            const created = await onCreateRowOverride(newRow);
+            if (created) {
+                setRows((prev) => [created, ...prev]);
+                setTotalRows((t) => t + 1);
+                onAfterChange?.();
+            }
+            return;
+        }
         const res = await apiV2.create(resource, newRow);
         setRows((prev) => [res.data, ...prev]);
         setTotalRows((t) => t + 1);

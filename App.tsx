@@ -11,10 +11,12 @@ const SuperAdminDashboard = lazy(() => import('./components/superadmin/SuperAdmi
 const V2Shell = lazy(() => import('./v2/V2Shell').then(module => ({ default: module.V2Shell })));
 const V2DashboardPage = lazy(() => import('./v2/pages/V2DashboardPage').then(module => ({ default: module.V2DashboardPage })));
 const V2PatientsPage = lazy(() => import('./v2/pages/V2PatientsPage').then(module => ({ default: module.V2PatientsPage })));
+const V2LeadsPage = lazy(() => import('./v2/pages/V2LeadsPage').then(module => ({ default: module.V2LeadsPage })));
 const V2BillingPage = lazy(() => import('./v2/pages/V2BillingPage').then(module => ({ default: module.V2BillingPage })));
 const V2TreatmentsPage = lazy(() => import('./v2/pages/V2TreatmentsPage').then(module => ({ default: module.V2TreatmentsPage })));
 const V2DoctorsPage = lazy(() => import('./v2/pages/V2DoctorsPage').then(module => ({ default: module.V2DoctorsPage })));
 const V2ClinicsPage = lazy(() => import('./v2/pages/V2ClinicsPage').then(module => ({ default: module.V2ClinicsPage })));
+const V2StaffPage = lazy(() => import('./v2/pages/V2StaffPage').then(module => ({ default: module.V2StaffPage })));
 const V2OpVisitsPage = lazy(() => import('./v2/pages/V2OpVisitsPage').then(module => ({ default: module.V2OpVisitsPage })));
 const V2CashbookPage = lazy(() => import('./v2/pages/V2CashbookPage').then(module => ({ default: module.V2CashbookPage })));
 const V2ImportExportPage = lazy(() => import('./v2/pages/V2ImportExportPage').then(module => ({ default: module.V2ImportExportPage })));
@@ -337,7 +339,7 @@ const AppContent: React.FC = () => {
         <Route path="/billing" element={user ? <BillingLedgerView /> : <Navigate to="/login" replace />} />
         <Route path="/dashboard/*" element={
           user ? (
-            IS_V2 ? <Navigate to={getV2HomeRoute(user)} replace /> : <Dashboard onLogout={handleLogout} userRole={userRole} />
+            <Dashboard onLogout={handleLogout} userRole={userRole} />
           ) : (
             <Navigate to="/login" replace />
           )
@@ -348,10 +350,12 @@ const AppContent: React.FC = () => {
           <Route index element={<Navigate to={getV2HomeRoute(user)} replace />} />
           <Route path="dashboard" element={<V2DashboardPage />} />
           <Route path="patients" element={<V2PatientsPage />} />
+          <Route path="leads" element={<V2LeadsPage />} />
           <Route path="billing" element={<V2BillingPage />} />
           <Route path="treatments" element={<V2TreatmentsPage />} />
           <Route path="doctors" element={<V2DoctorsPage />} />
           <Route path="clinics" element={<V2ClinicsPage />} />
+          <Route path="staff" element={<V2StaffPage />} />
           <Route path="op-visits" element={<V2OpVisitsPage />} />
           <Route path="cashbook" element={<V2CashbookPage />} />
           <Route path="import-export" element={<V2ImportExportPage />} />

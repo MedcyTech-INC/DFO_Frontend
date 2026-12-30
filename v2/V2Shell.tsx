@@ -1,5 +1,7 @@
 import React from 'react';
-import { NavLink, Outlet, useNavigate } from 'react-router-dom';
+import { Navigate, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
+import { getV2HomeRoute } from '../lib/version';
+import { V2CopilotDrawer } from './components/V2CopilotDrawer';
 import {
     Building2,
     CalendarClock,
@@ -11,6 +13,8 @@ import {
     Wallet,
     ClipboardList,
     LayoutDashboard,
+    UserCog,
+    UserPlus,
 } from 'lucide-react';
 
 type V2NavRole = 'admin' | 'doctor' | 'nurse' | 'cashier' | 'front_desk';
@@ -27,17 +31,20 @@ function getV2NavRole(user: any): V2NavRole {
 const NAV_ITEMS: Array<{ to: string; label: string; icon: any; roles: V2NavRole[] }> = [
     { to: '/v2/dashboard', label: 'Dashboard', icon: LayoutDashboard, roles: ['admin', 'doctor', 'nurse', 'front_desk', 'cashier'] },
     { to: '/v2/patients', label: 'Patients', icon: Users, roles: ['admin', 'doctor', 'nurse', 'front_desk'] },
+    { to: '/v2/leads', label: 'Leads', icon: UserPlus, roles: ['admin', 'front_desk'] },
     { to: '/v2/op-visits', label: 'OP Visits', icon: ClipboardList, roles: ['admin', 'doctor', 'nurse', 'front_desk'] },
     { to: '/v2/billing', label: 'Billing', icon: CreditCard, roles: ['admin', 'front_desk', 'cashier'] },
     { to: '/v2/cashbook', label: 'Cashbook', icon: Wallet, roles: ['admin', 'cashier'] },
     { to: '/v2/treatments', label: 'Treatments', icon: Stethoscope, roles: ['admin', 'front_desk'] },
     { to: '/v2/doctors', label: 'Doctors & Shifts', icon: CalendarClock, roles: ['admin', 'front_desk', 'doctor'] },
     { to: '/v2/clinics', label: 'Clinics', icon: Building2, roles: ['admin'] },
+    { to: '/v2/staff', label: 'Team / Staff', icon: UserCog, roles: ['admin'] },
     { to: '/v2/import-export', label: 'Import / Export', icon: FileSpreadsheet, roles: ['admin'] },
 ];
 
 export const V2Shell: React.FC = () => {
     const navigate = useNavigate();
+    const location = useLocation();
     const user = (() => {
         try {
             const raw = localStorage.getItem('user');
@@ -49,6 +56,14 @@ export const V2Shell: React.FC = () => {
 
     const navRole = getV2NavRole(user);
     const visibleNavItems = NAV_ITEMS.filter((item) => item.roles.includes(navRole));
+    const isAllowedPath =
+        location.pathname === '/v2' ||
+        location.pathname === '/v2/' ||
+        visibleNavItems.some((item) => location.pathname.startsWith(item.to));
+
+    if (!isAllowedPath) {
+        return <Navigate to={getV2HomeRoute(user)} replace />;
+    }
 
     const handleLogout = () => {
         localStorage.removeItem('user');
@@ -106,6 +121,7 @@ export const V2Shell: React.FC = () => {
             <main className="flex-1 p-4 max-w-[1600px] w-full mx-auto">
                 <Outlet />
             </main>
+            <V2CopilotDrawer user={user} />
         </div>
     );
 };
