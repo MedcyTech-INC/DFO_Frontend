@@ -6,7 +6,7 @@ import { apiV2, V2Resource } from '../../lib/api-v2';
 import { GridColumn } from '../components/ExcelGrid';
 import { PreviewPatientRow, V2PatientImportModal } from '../components/V2PatientImportModal';
 import { PATIENT_COLUMNS } from './V2PatientsPage';
-import { BILLING_COLUMNS } from './V2BillingPage';
+import { BILLING_COLUMNS, normalizeBillingImportRow } from './V2BillingPage';
 import { TREATMENT_COLUMNS } from './V2TreatmentsPage';
 import { DOCTOR_COLUMNS } from './V2DoctorsPage';
 import { CLINIC_COLUMNS } from './V2ClinicsPage';
@@ -87,7 +87,8 @@ export const V2ImportExportPage: React.FC = () => {
                 setPatientPreview({ isOpen: true, summary: prev.summary, rows: prev.rows });
                 return;
             }
-            const res = await apiV2.importRows(mod.resource, rows, overwrite);
+            const normalizedRows = mod.resource === 'billing' ? rows.map(normalizeBillingImportRow) : rows;
+            const res = await apiV2.importRows(mod.resource, normalizedRows, overwrite);
             toast.success(`${mod.label}: ${res.inserted} inserted, ${res.updated} updated, ${res.skipped} skipped`);
             if (res.errors?.length) {
                 toast.error(`${res.errors.length} row(s) had errors`);
