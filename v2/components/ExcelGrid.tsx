@@ -123,6 +123,7 @@ export const ExcelGrid: React.FC<ExcelGridProps> = ({
     const [skipPageInput, setSkipPageInput] = useState('');
     const fileInputRef = useRef<HTMLInputElement>(null);
     const editExtraPatchRef = useRef<Record<string, any>>({});
+    const isSubmittingNewRef = useRef(false);
 
     const startEdit = (rowIdx: number, colIdx: number, val: any) => {
         const col = columns[colIdx];
@@ -240,7 +241,7 @@ export const ExcelGrid: React.FC<ExcelGridProps> = ({
 
     const handleAddRowSubmit = async (e?: React.FormEvent) => {
         if (e) e.preventDefault();
-        if (!onCreateRow) return;
+        if (!onCreateRow || isSavingNew || isSubmittingNewRef.current) return;
         const merged = { ...defaultNewRow, ...newRow };
         for (const col of columns) {
             if (col.required) {
@@ -277,6 +278,7 @@ export const ExcelGrid: React.FC<ExcelGridProps> = ({
             }
         }
         try {
+            isSubmittingNewRef.current = true;
             setIsSavingNew(true);
             await onCreateRow(merged);
             setNewRow(defaultNewRow);
@@ -284,6 +286,7 @@ export const ExcelGrid: React.FC<ExcelGridProps> = ({
         } catch (err: any) {
             toast.error(err?.message || 'Failed to add row');
         } finally {
+            isSubmittingNewRef.current = false;
             setIsSavingNew(false);
         }
     };

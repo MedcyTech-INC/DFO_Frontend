@@ -124,7 +124,16 @@ export const apiV2 = {
         if (params?.from_date) qs.set('from_date', params.from_date);
         if (params?.to_date) qs.set('to_date', params.to_date);
         const query = qs.toString() ? `?${qs.toString()}` : '';
-        return requestV2<{ success: boolean; data: T[]; doctors?: any[]; total: number; page?: number; totalPages?: number; conflictCount?: number }>(`/${resource}${query}`);
+        return requestV2<{
+            success: boolean;
+            data: T[];
+            doctors?: any[];
+            total: number;
+            page?: number;
+            totalPages?: number;
+            conflictCount?: number;
+            summary?: { totalBilled?: number; totalCollected?: number; pendingDue: number; pendingCount: number };
+        }>(`/${resource}${query}`);
     },
 
     create: <T = any>(resource: V2Resource, payload: Record<string, any>) =>
