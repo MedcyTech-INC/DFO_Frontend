@@ -273,12 +273,476 @@ h1, h2, h3, .font-display {
   }
 
   /* Hide the entire application UI and all other body children */
-  body > *:not(#ivf-print-container),
+  body > *:not(#ivf-print-container):not(#billing-print-container),
   #root,
   .no-print,
   .print-hidden,
   .print\:hidden {
     display: none !important;
+  }
+
+  /* Billing Invoice & Receipt Print Container (Direct child of <body> via createPortal) */
+  #billing-print-container {
+    display: block !important;
+    visibility: visible !important;
+    position: static !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #ffffff !important;
+    color: #0f172a !important;
+    overflow: visible !important;
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  #billing-print-container * {
+    visibility: visible !important;
+    box-sizing: border-box !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  #billing-print-container .bp-doc {
+    width: 100%;
+    max-width: 100%;
+    margin: 0 auto;
+    padding: 18px 20px;
+    border: 1px solid #cbd5e1;
+    background: #ffffff;
+    color: #0f172a;
+    font-size: 11.5px;
+    line-height: 1.4;
+  }
+
+  #billing-print-container .bp-doc-receipt {
+    max-width: 640px;
+    border-color: #94a3b8;
+  }
+
+  #billing-print-container .bp-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 16px;
+    padding-bottom: 12px;
+    margin-bottom: 12px;
+    border-bottom: 2px solid #0f172a;
+  }
+
+  #billing-print-container .bp-header-center {
+    text-align: center;
+    padding-bottom: 12px;
+    margin-bottom: 12px;
+    border-bottom: 2px solid #0f172a;
+  }
+
+  #billing-print-container .bp-clinic-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+
+  #billing-print-container .bp-clinic-name {
+    margin: 0;
+    font-size: 18px;
+    font-weight: 900;
+    letter-spacing: -0.01em;
+    text-transform: uppercase;
+    color: #0f172a;
+  }
+
+  #billing-print-container .bp-branch-badge {
+    display: inline-block;
+    padding: 1px 6px;
+    border: 1px solid #94a3b8;
+    border-radius: 3px;
+    font-size: 9.5px;
+    font-weight: 700;
+    text-transform: uppercase;
+    color: #334155;
+    letter-spacing: 0.03em;
+  }
+
+  #billing-print-container .bp-clinic-sub {
+    margin: 2px 0 0 0;
+    font-size: 10.5px;
+    color: #475569;
+  }
+
+  #billing-print-container .bp-doc-right {
+    text-align: right;
+    flex-shrink: 0;
+  }
+
+  #billing-print-container .bp-doc-title {
+    font-size: 12.5px;
+    font-weight: 900;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: #0f172a;
+  }
+
+  #billing-print-container .bp-stamp {
+    display: inline-block;
+    margin-top: 6px;
+    padding: 2px 10px;
+    border: 1.5px solid #334155;
+    border-radius: 3px;
+    font-size: 10.5px;
+    font-weight: 900;
+    letter-spacing: 0.07em;
+    text-transform: uppercase;
+  }
+
+  #billing-print-container .bp-stamp-paid {
+    border-color: #15803d;
+    background: #ecfdf5;
+    color: #166534;
+  }
+
+  #billing-print-container .bp-stamp-warn {
+    border-color: #b45309;
+    background: #fffbeb;
+    color: #92400e;
+  }
+
+  #billing-print-container .bp-stamp-due {
+    border-color: #b91c1c;
+    background: #fef2f2;
+    color: #991b1b;
+  }
+
+  #billing-print-container .bp-stamp-void {
+    border-color: #475569;
+    background: #f1f5f9;
+    color: #334155;
+  }
+
+  #billing-print-container .bp-meta-box {
+    width: 100%;
+    border-collapse: collapse;
+    border: 1px solid #94a3b8;
+    margin-bottom: 12px;
+    font-size: 11px;
+  }
+
+  #billing-print-container .bp-meta-box > tbody > tr > td {
+    width: 50%;
+    vertical-align: top;
+    padding: 8px 10px;
+  }
+
+  #billing-print-container .bp-meta-box > tbody > tr > td:first-child {
+    border-right: 1px solid #94a3b8;
+  }
+
+  #billing-print-container .bp-kv {
+    width: 100%;
+    border-collapse: collapse;
+  }
+
+  #billing-print-container .bp-kv td {
+    padding: 2px 0;
+    vertical-align: top;
+    font-size: 11px;
+  }
+
+  #billing-print-container .bp-kv td.bp-k {
+    width: 78px;
+    font-weight: 700;
+    color: #475569;
+    white-space: nowrap;
+  }
+
+  #billing-print-container .bp-kv td.bp-colon {
+    width: 10px;
+    color: #475569;
+    text-align: center;
+  }
+
+  #billing-print-container .bp-kv td.bp-v {
+    color: #0f172a;
+  }
+
+  #billing-print-container .bp-num {
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  #billing-print-container .bp-code {
+    font-variant-numeric: tabular-nums;
+    letter-spacing: 0.01em;
+    white-space: nowrap;
+    font-weight: 700;
+    text-decoration: none;
+  }
+
+  #billing-print-container .bp-section-title {
+    font-size: 10.5px;
+    font-weight: 900;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: #1e293b;
+    margin: 0 0 5px 0;
+  }
+
+  #billing-print-container .bp-table {
+    width: 100%;
+    border-collapse: collapse;
+    border: 1px solid #94a3b8;
+    margin-bottom: 10px;
+    font-size: 10.5px;
+  }
+
+  #billing-print-container .bp-table th,
+  #billing-print-container .bp-table td {
+    border: 1px solid #94a3b8;
+    padding: 6px 7px;
+    vertical-align: top;
+  }
+
+  #billing-print-container .bp-table th {
+    background: #f1f5f9;
+    color: #0f172a;
+    font-weight: 800;
+    white-space: nowrap;
+  }
+
+  #billing-print-container .bp-table td.bp-center,
+  #billing-print-container .bp-table th.bp-center {
+    text-align: center;
+  }
+
+  #billing-print-container .bp-table td.bp-right,
+  #billing-print-container .bp-table th.bp-right {
+    text-align: right;
+  }
+
+  #billing-print-container .bp-table td.bp-left,
+  #billing-print-container .bp-table th.bp-left {
+    text-align: left;
+  }
+
+  #billing-print-container .bp-table tr.bp-total-row td {
+    background: #f1f5f9;
+    font-weight: 900;
+    font-size: 11.5px;
+    padding: 7px;
+  }
+
+  #billing-print-container .bp-table tr.bp-sub-row td {
+    padding: 4px 7px;
+    color: #334155;
+  }
+
+  #billing-print-container .bp-service-title {
+    font-weight: 700;
+    color: #0f172a;
+  }
+
+  #billing-print-container .bp-service-cat {
+    font-size: 10px;
+    color: #64748b;
+    margin-top: 1px;
+  }
+
+  #billing-print-container .bp-words {
+    border: 1px solid #cbd5e1;
+    background: #f8fafc;
+    padding: 6px 10px;
+    font-size: 10.5px;
+    margin-bottom: 12px;
+  }
+
+  #billing-print-container .bp-single-pay {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px 16px;
+    border: 1px solid #94a3b8;
+    background: #f8fafc;
+    padding: 7px 10px;
+    font-size: 11px;
+    margin-bottom: 12px;
+  }
+
+  #billing-print-container .bp-single-pay-items {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 18px;
+  }
+
+  #billing-print-container .bp-bottom-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 20px;
+    width: 100%;
+    margin-top: 4px;
+    margin-bottom: 14px;
+  }
+
+  #billing-print-container .bp-notes-col {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  #billing-print-container .bp-notes-box {
+    border: 1px solid #cbd5e1;
+    padding: 7px 9px;
+    font-size: 10.5px;
+    margin-bottom: 6px;
+  }
+
+  #billing-print-container .bp-notes-label {
+    font-size: 9.5px;
+    font-weight: 800;
+    text-transform: uppercase;
+    color: #475569;
+    margin-bottom: 2px;
+  }
+
+  #billing-print-container .bp-muted-note {
+    font-size: 10px;
+    color: #64748b;
+    margin: 0;
+  }
+
+  #billing-print-container .bp-warn-note {
+    font-size: 10px;
+    color: #92400e;
+    margin: 4px 0 0 0;
+  }
+
+  #billing-print-container .bp-summary-box {
+    flex: 0 0 245px;
+    width: 245px;
+    border: 1px solid #94a3b8;
+    font-size: 11px;
+  }
+
+  #billing-print-container .bp-sum-line {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    padding: 5px 10px;
+    border-bottom: 1px solid #cbd5e1;
+    white-space: nowrap;
+  }
+
+  #billing-print-container .bp-sum-line:last-child {
+    border-bottom: none;
+  }
+
+  #billing-print-container .bp-sum-line-paid {
+    border-bottom: 1px solid #94a3b8;
+    font-weight: 700;
+  }
+
+  #billing-print-container .bp-sum-final-ok {
+    background: #ecfdf5;
+    color: #065f46;
+    font-weight: 900;
+    padding: 6px 10px;
+  }
+
+  #billing-print-container .bp-sum-final-due {
+    background: #fef2f2;
+    color: #991b1b;
+    font-weight: 900;
+    padding: 6px 10px;
+  }
+
+  #billing-print-container .bp-sum-final-warn {
+    background: #fffbeb;
+    color: #92400e;
+    font-weight: 900;
+    padding: 6px 10px;
+  }
+
+  #billing-print-container .bp-text-emerald {
+    color: #047857;
+  }
+
+  #billing-print-container .bp-text-rose {
+    color: #be123c;
+  }
+
+  #billing-print-container .bp-signatures {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-end;
+    gap: 28px;
+    margin-top: 40px;
+    padding-top: 0;
+  }
+
+  #billing-print-container .bp-sig-item {
+    flex: 1 1 0;
+    text-align: center;
+    border-top: 1px solid #64748b;
+    padding-top: 5px;
+    font-size: 10px;
+    color: #334155;
+  }
+
+  #billing-print-container .bp-sig-item-bold {
+    font-weight: 800;
+    color: #0f172a;
+  }
+
+  #billing-print-container .bp-footer-note {
+    text-align: center;
+    font-size: 9.5px;
+    color: #64748b;
+    margin: 12px 0 0 0;
+  }
+
+  #billing-print-container .bp-receipt-amount-box {
+    border-top: 1px solid #94a3b8;
+    border-bottom: 1px solid #94a3b8;
+    padding: 8px 0;
+    margin-bottom: 10px;
+    font-size: 11.5px;
+  }
+
+  #billing-print-container .bp-receipt-line {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 2px 0;
+  }
+
+  #billing-print-container .bp-receipt-total {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding-top: 6px;
+    margin-top: 5px;
+    border-top: 1px dashed #94a3b8;
+    font-size: 13.5px;
+    font-weight: 900;
+  }
+
+  #billing-print-container .bp-receipt-summary {
+    border: 1px solid #cbd5e1;
+    padding: 8px 10px;
+    font-size: 11px;
+    margin-bottom: 12px;
+  }
+
+  #billing-print-container .bp-receipt-summary-due {
+    border-top: 1px solid #cbd5e1;
+    margin-top: 4px;
+    padding-top: 5px;
+    font-weight: 800;
   }
 
   /* Dedicated Print Container (Direct child of <body> via createPortal) */

@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import * as XLSX from 'xlsx';
 import toast from 'react-hot-toast';
 import {
@@ -46,13 +47,31 @@ interface CatalogItem {
     tax_pct: number;
 }
 
-interface PrintReceiptData {
-    bill: Record<string, any>;
-    payment: V2BillingPayment;
-    netPaid: number;
-    dueAfter: number;
-    clinicName: string;
+interface ClinicInfo {
+    id: string;
+    name: string;
+    branch_code?: string | null;
+    address?: string | null;
+    contact_phone?: string | null;
+    contact_email?: string | null;
 }
+
+type PrintDocumentData =
+    | {
+          kind: 'receipt';
+          bill: Record<string, any>;
+          payment: V2BillingPayment;
+          netPaid: number;
+          dueAfter: number;
+          balanceIsHistorical: boolean;
+          clinic: ClinicInfo;
+      }
+    | {
+          kind: 'invoice';
+          bill: Record<string, any>;
+          payments: V2BillingPayment[];
+          clinic: ClinicInfo;
+      };
 
 const PRIMARY_MODES = [
     { value: 'cash', label: 'Cash' },
@@ -100,6 +119,127 @@ function formatDateIst(raw?: string | null): string {
 function formatShortDateIst(raw?: string | null): string {
     const full = formatDateIst(raw);
     return full === '—' ? '' : full.slice(0, 5);
+}
+
+function formatDateTimeIst(date: Date = new Date()): string {
+    return new Intl.DateTimeFormat('en-IN', {
+        timeZone: 'Asia/Kolkata',
+        day: '2-digit',
+        month: '2-digit',
+        year: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: true,
+    }).format(date);
+}
+
+function twoDigitWords(n: number): string {
+    const ones = [
+        '', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine',
+        'Ten', 'Eleven', 'Twelve', 'Thirteen', 'Fourteen', 'Fifteen', 'Sixteen',
+        'Seventeen', 'Eighteen', 'Nineteen',
+    ];
+    const tens = ['', '', 'Twenty', 'Thirty', 'Forty', 'Fifty', 'Sixty', 'Seventy', 'Eighty', 'Ninety'];
+    if (n < 20) return ones[n];
+    return `${tens[Math.floor(n / 10)]}${n % 10 ? ` ${ones[n % 10]}` : ''}`;
+}
+
+function integerToIndianWords(num: number): string {
+    let n = Math.floor(Math.abs(num));
+    if (n === 0) return 'Zero';
+    const parts: string[] = [];
+    const crore = Math.floor(n / 10000000);
+    if (crore > 0) {
+        parts.push(`${integerToIndianWords(crore)} Crore`);
+        n %= 10000000;
+    }
+    const lakh = Math.floor(n / 100000);
+    if (lakh > 0) {
+        parts.push(`${twoDigitWords(lakh)} Lakh`);
+        n %= 100000;
+    }
+    const thousand = Math.floor(n / 1000);
+    if (thousand > 0) {
+        parts.push(`${twoDigitWords(thousand)} Thousand`);
+        n %= 1000;
+    }
+    const hundred = Math.floor(n / 100);
+    if (hundred > 0) {
+        parts.push(`${twoDigitWords(hundred)} Hundred`);
+        n %= 100;
+    }
+    if (n > 0) {
+        parts.push(twoDigitWords(n));
+    }
+    return parts.join(' ');
+}
+
+function numberToIndianWords(amount: number): string {
+    const safe = Math.abs(Number(amount || 0));
+    const rupees = Math.floor(safe + 0.0001);
+    const paise = Math.round((safe - rupees) * 100);
+    if (paise >= 100) {
+        return `Rupees ${integerToIndianWords(rupees + 1)} Only`;
+    }
+    const rupeeText = `Rupees ${integerToIndianWords(rupees)}`;
+    if (paise > 0) {
+        return `${rupeeText} and ${twoDigitWords(paise)} Paise Only`;
+    }
+    return `${rupeeText} Only`;
+}
+
+function sortPaymentsChronological(payments: V2BillingPayment[]): V2BillingPayment[] {
+    return [...payments].sort((a, b) => {
+        const da = String(a.paid_date || '');
+        const db = String(b.paid_date || '');
+        if (da !== db) return da.localeCompare(db);
+        const ta = String(a.created_at || a.paid_at || '');
+        const tb = String(b.created_at || b.paid_at || '');
+        if (ta !== tb) return ta.localeCompare(tb);
+        return String(a.receipt_number || a.id || '').localeCompare(String(b.receipt_number || b.id || ''));
+    });
+}
+
+function computeReceiptBalances(
+    bill: Record<string, any>,
+    payments: V2BillingPayment[],
+    targetPayment: V2BillingPayment,
+): { netPaid: number; dueAfter: number; balanceIsHistorical: boolean } {
+    const lineTotal = round2(Number(bill.line_total || 0));
+    const currentNetPaid = round2(Number(bill.paid_amount || 0));
+    const isVoid = String(bill.status || '').toLowerCase() === 'void';
+    const currentDue = isVoid ? 0 : Math.max(0, round2(lineTotal - currentNetPaid));
+
+    if (payments.length === 0) {
+        return { netPaid: currentNetPaid, dueAfter: currentDue, balanceIsHistorical: false };
+    }
+
+    const ordered = sortPaymentsChronological(payments);
+    const loadedTotal = round2(
+        ordered.reduce((sum, p) => sum + (p.entry_type === 'refund' ? -Number(p.amount || 0) : Number(p.amount || 0)), 0),
+    );
+    if (Math.abs(loadedTotal - currentNetPaid) > 0.05) {
+        return { netPaid: currentNetPaid, dueAfter: currentDue, balanceIsHistorical: false };
+    }
+
+    let running = 0;
+    let found = false;
+    for (const p of ordered) {
+        running = round2(running + (p.entry_type === 'refund' ? -Number(p.amount || 0) : Number(p.amount || 0)));
+        if (p.id === targetPayment.id) {
+            found = true;
+            break;
+        }
+    }
+    if (!found) {
+        return { netPaid: currentNetPaid, dueAfter: currentDue, balanceIsHistorical: false };
+    }
+    const clampedPaid = Math.max(0, running);
+    return {
+        netPaid: clampedPaid,
+        dueAfter: isVoid ? 0 : Math.max(0, round2(lineTotal - clampedPaid)),
+        balanceIsHistorical: true,
+    };
 }
 
 function formatInr(val: number | string | null | undefined): string {
@@ -304,12 +444,12 @@ interface BillDetailPanelProps {
     loadingPayments: boolean;
     isAdmin: boolean;
     catalogItems: CatalogItem[];
-    clinicName: string;
     onClose: () => void;
     onBillUpdated: (updatedBill: Record<string, any>) => void;
     onPaymentSaved: (payment: V2BillingPayment, updatedBill: Record<string, any>) => void;
     onBillDeleted: (billId: string) => void;
-    onPrintReceipt: (data: PrintReceiptData) => void;
+    onPrintReceipt: (payment: V2BillingPayment) => void;
+    onPrintInvoice: () => void;
 }
 
 const BillDetailPanel: React.FC<BillDetailPanelProps> = ({
@@ -318,12 +458,12 @@ const BillDetailPanel: React.FC<BillDetailPanelProps> = ({
     loadingPayments,
     isAdmin,
     catalogItems,
-    clinicName,
     onClose,
     onBillUpdated,
     onPaymentSaved,
     onBillDeleted,
     onPrintReceipt,
+    onPrintInvoice,
 }) => {
     const lineTotal = round2(Number(bill.line_total || 0));
     const paidAmount = round2(Number(bill.paid_amount || 0));
@@ -540,7 +680,7 @@ const BillDetailPanel: React.FC<BillDetailPanelProps> = ({
 
     return (
         <div className="bg-slate-50 border-l-4 border-emerald-600 px-5 py-4 space-y-4">
-            {/* Panel header with obvious Close button */}
+            {/* Panel header with Print invoice and Close */}
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-3">
                 <div>
                     <div className="text-sm font-extrabold text-slate-900">
@@ -550,13 +690,24 @@ const BillDetailPanel: React.FC<BillDetailPanelProps> = ({
                         Bill date: {formatDateIst(bill.bill_date)} · {bill.service_name}
                     </div>
                 </div>
-                <button
-                    type="button"
-                    onClick={onClose}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-xs font-bold text-slate-700"
-                >
-                    <X size={14} /> Close
-                </button>
+                <div className="flex items-center gap-2">
+                    <button
+                        type="button"
+                        disabled={loadingPayments}
+                        onClick={onPrintInvoice}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 disabled:bg-slate-400 text-xs font-bold text-white"
+                    >
+                        {loadingPayments ? <Loader2 size={13} className="animate-spin" /> : <Printer size={13} />}
+                        Print invoice
+                    </button>
+                    <button
+                        type="button"
+                        onClick={onClose}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-xs font-bold text-slate-700"
+                    >
+                        <X size={14} /> Close
+                    </button>
+                </div>
             </div>
 
             {/* Cancelled refund pending notice */}
@@ -569,7 +720,7 @@ const BillDetailPanel: React.FC<BillDetailPanelProps> = ({
                 </div>
             )}
 
-            {/* Saved confirmation + Print receipt */}
+            {/* Saved confirmation + Print receipt / Print invoice */}
             {lastSaved && (
                 <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-300 flex flex-wrap items-center justify-between gap-3">
                     <div className="text-sm font-bold text-emerald-900">
@@ -577,21 +728,22 @@ const BillDetailPanel: React.FC<BillDetailPanelProps> = ({
                         {' '}
                         {lastSaved.newDue > 0 ? `New due: ${formatInr(lastSaved.newDue)}.` : 'Bill is now fully paid.'}
                     </div>
-                    <button
-                        type="button"
-                        onClick={() =>
-                            onPrintReceipt({
-                                bill,
-                                payment: lastSaved.payment,
-                                netPaid: round2(paidAmount),
-                                dueAfter: lastSaved.newDue,
-                                clinicName,
-                            })
-                        }
-                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-sm font-bold"
-                    >
-                        <Printer size={15} /> Print receipt
-                    </button>
+                    <div className="flex flex-wrap items-center gap-2">
+                        <button
+                            type="button"
+                            onClick={() => onPrintReceipt(lastSaved.payment)}
+                            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-900 text-xs font-bold"
+                        >
+                            <Printer size={14} /> Print receipt
+                        </button>
+                        <button
+                            type="button"
+                            onClick={onPrintInvoice}
+                            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold"
+                        >
+                            <Printer size={14} /> Print invoice
+                        </button>
+                    </div>
                 </div>
             )}
 
@@ -803,15 +955,7 @@ const BillDetailPanel: React.FC<BillDetailPanelProps> = ({
                                     </div>
                                     <button
                                         type="button"
-                                        onClick={() =>
-                                            onPrintReceipt({
-                                                bill,
-                                                payment: p,
-                                                netPaid: paidAmount,
-                                                dueAfter: due,
-                                                clinicName,
-                                            })
-                                        }
+                                        onClick={() => onPrintReceipt(p)}
                                         className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700"
                                     >
                                         <Printer size={12} /> Print receipt
@@ -1107,9 +1251,18 @@ export const V2BillingPage: React.FC = () => {
     const [uploadReport, setUploadReport] = useState<{ inserted: number; updated: number; skipped: number; errors: Array<{ row: number; error: string }> } | null>(null);
     const [downloadingExcel, setDownloadingExcel] = useState(false);
 
-    // Printable receipt state & page-level post-save banner (stays visible even after bill leaves Pending)
-    const [printData, setPrintData] = useState<PrintReceiptData | null>(null);
-    const [lastReceiptBanner, setLastReceiptBanner] = useState<PrintReceiptData | null>(null);
+    // Printable invoice/receipt state & page-level post-save banners
+    const [clinics, setClinics] = useState<ClinicInfo[]>([]);
+    const [printData, setPrintData] = useState<PrintDocumentData | null>(null);
+    const [lastReceiptBanner, setLastReceiptBanner] = useState<{
+        bill: Record<string, any>;
+        payment: V2BillingPayment;
+        payments: V2BillingPayment[];
+    } | null>(null);
+    const [lastCreatedBillBanner, setLastCreatedBillBanner] = useState<{
+        bill: Record<string, any>;
+        payments: V2BillingPayment[];
+    } | null>(null);
 
     // New bill entry row state
     const [newPatientId, setNewPatientId] = useState<string | null>(null);
@@ -1133,9 +1286,27 @@ export const V2BillingPage: React.FC = () => {
 
     const isAdmin = useMemo(() => readIsAdmin(), []);
     const storedUser = useMemo(() => readStoredUser(), []);
-    const clinicName = storedUser?.clinic_name || storedUser?.clinicName || storedUser?.organization_name || 'Clinic Payment Receipt';
+    const fallbackClinicName = storedUser?.clinic_name || storedUser?.clinicName || storedUser?.organization_name || 'Hospital / Clinic';
+
+    const resolveClinicInfo = useCallback(
+        (clinicId?: string | null): ClinicInfo => {
+            const activeClinicId = localStorage.getItem('activeClinicId') || '';
+            const matched =
+                (clinicId ? clinics.find((c) => c.id === clinicId) : undefined) ||
+                (activeClinicId ? clinics.find((c) => c.id === activeClinicId) : undefined) ||
+                (clinics.length === 1 ? clinics[0] : undefined);
+            if (matched) return matched;
+            return { id: clinicId || activeClinicId || '', name: fallbackClinicName };
+        },
+        [clinics, fallbackClinicName],
+    );
 
     useEffect(() => {
+        apiV2.list<ClinicInfo>('clinics')
+            .then((res) => {
+                setClinics(res.data || []);
+            })
+            .catch(() => {});
         apiV2.list('treatments')
             .then((res) => {
                 const items: CatalogItem[] = (res.data || [])
@@ -1325,7 +1496,7 @@ export const V2BillingPage: React.FC = () => {
             savingNewRef.current = true;
             setSavingNewBill(true);
             setConfirmZeroSave(false);
-            await apiV2.create('billing', {
+            const res = await apiV2.create('billing', {
                 bill_date: newDate,
                 invoice_number: newBillNo.trim() || undefined,
                 patient_id: newPatientId || undefined,
@@ -1341,6 +1512,21 @@ export const V2BillingPage: React.FC = () => {
                 payment_mode: newMode || undefined,
                 notes: newNote.trim() || undefined,
             });
+            const createdBill = res.data;
+            let createdPayments: V2BillingPayment[] = [];
+            if (createdBill?.id && Number(createdBill.paid_amount || 0) > 0 && createdBill.status !== 'void') {
+                try {
+                    const pRes = await apiV2.getBillingPayments(createdBill.id);
+                    createdPayments = pRes.data || [];
+                    setPaymentsByBillId((prev) => ({ ...prev, [createdBill.id]: createdPayments }));
+                } catch {
+                    createdPayments = [];
+                }
+            }
+            if (createdBill?.id) {
+                setLastReceiptBanner(null);
+                setLastCreatedBillBanner({ bill: createdBill, payments: createdPayments });
+            }
             resetNewBillForm();
             toast.success('Bill saved.');
             loadRows(search, statusFilter, 1);
@@ -1390,25 +1576,25 @@ export const V2BillingPage: React.FC = () => {
 
     const handlePaymentSaved = useCallback(
         (billRow: Record<string, any>, payment: V2BillingPayment, updatedBill: Record<string, any>) => {
+            const nextPayments = [payment, ...(paymentsByBillId[billRow.id] || [])];
             setRows((prev) => prev.map((r) => (r.id === billRow.id ? { ...r, ...updatedBill } : r)));
             setPaymentsByBillId((prev) => ({
                 ...prev,
-                [billRow.id]: [payment, ...(prev[billRow.id] || [])],
+                [billRow.id]: nextPayments,
             }));
             const mergedBill = { ...billRow, ...updatedBill };
             if (payment.entry_type === 'payment') {
+                setLastCreatedBillBanner(null);
                 setLastReceiptBanner({
                     bill: mergedBill,
                     payment,
-                    netPaid: round2(Number(mergedBill.paid_amount || 0)),
-                    dueAfter: round2(Number(mergedBill.balance || 0)),
-                    clinicName,
+                    payments: nextPayments,
                 });
             }
             // Refresh list & global Pending Due summary
             loadRows(search, statusFilter, page);
         },
-        [loadRows, search, statusFilter, page, clinicName],
+        [loadRows, search, statusFilter, page, paymentsByBillId],
     );
 
     const handleBillDeleted = useCallback(
@@ -1516,12 +1702,51 @@ export const V2BillingPage: React.FC = () => {
         }
     };
 
-    const handleTriggerPrint = useCallback((data: PrintReceiptData) => {
+    const handleTriggerPrint = useCallback((data: PrintDocumentData) => {
         setPrintData(data);
         setTimeout(() => {
             window.print();
-        }, 60);
+        }, 80);
     }, []);
+
+    const handlePrintReceipt = useCallback(
+        (bill: Record<string, any>, payment: V2BillingPayment, knownPayments?: V2BillingPayment[]) => {
+            const list = knownPayments ?? paymentsByBillId[bill.id] ?? [payment];
+            const balances = computeReceiptBalances(bill, list, payment);
+            handleTriggerPrint({
+                kind: 'receipt',
+                bill,
+                payment,
+                netPaid: balances.netPaid,
+                dueAfter: balances.dueAfter,
+                balanceIsHistorical: balances.balanceIsHistorical,
+                clinic: resolveClinicInfo(bill.clinic_id),
+            });
+        },
+        [handleTriggerPrint, paymentsByBillId, resolveClinicInfo],
+    );
+
+    const handlePrintInvoice = useCallback(
+        async (bill: Record<string, any>, knownPayments?: V2BillingPayment[]) => {
+            let list = knownPayments ?? paymentsByBillId[bill.id];
+            if (!list && bill?.id && Number(bill.payment_count || bill.paid_amount || 0) > 0) {
+                try {
+                    const res = await apiV2.getBillingPayments(bill.id);
+                    list = res.data || [];
+                    setPaymentsByBillId((prev) => ({ ...prev, [bill.id]: list! }));
+                } catch {
+                    list = [];
+                }
+            }
+            handleTriggerPrint({
+                kind: 'invoice',
+                bill,
+                payments: sortPaymentsChronological(list || []),
+                clinic: resolveClinicInfo(bill.clinic_id),
+            });
+        },
+        [handleTriggerPrint, paymentsByBillId, resolveClinicInfo],
+    );
 
     const filterTabs: Array<{ key: StatusFilter; label: string }> = [
         { key: 'all', label: 'All' },
@@ -1649,23 +1874,85 @@ export const V2BillingPage: React.FC = () => {
                     </div>
                 </div>
 
+                {/* Page-level newly created bill banner (Print invoice / Print receipt) */}
+                {lastCreatedBillBanner && (
+                    <div className="bg-emerald-50 border border-emerald-300 rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+                        <div className="text-sm font-bold text-emerald-900">
+                            Bill saved for {lastCreatedBillBanner.bill.patient_name}
+                            {lastCreatedBillBanner.bill.invoice_number ? ` (${lastCreatedBillBanner.bill.invoice_number})` : ''}.
+                            {' '}Total: {formatInr(lastCreatedBillBanner.bill.line_total)}
+                            {' · '}Paid: {formatInr(lastCreatedBillBanner.bill.paid_amount)}
+                            {' · '}Due: {formatInr(lastCreatedBillBanner.bill.status === 'void' ? 0 : (lastCreatedBillBanner.bill.balance ?? 0))}
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2">
+                            {lastCreatedBillBanner.payments[0] && (
+                                <button
+                                    type="button"
+                                    onClick={() =>
+                                        handlePrintReceipt(
+                                            lastCreatedBillBanner.bill,
+                                            lastCreatedBillBanner.payments[0],
+                                            lastCreatedBillBanner.payments,
+                                        )
+                                    }
+                                    className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-900 text-xs font-bold"
+                                >
+                                    <Printer size={14} /> Print receipt
+                                </button>
+                            )}
+                            <button
+                                type="button"
+                                onClick={() =>
+                                    handlePrintInvoice(lastCreatedBillBanner.bill, lastCreatedBillBanner.payments)
+                                }
+                                className="inline-flex items-center gap-1.5 h-9 px-4 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold"
+                            >
+                                <Printer size={14} /> Print invoice
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => setLastCreatedBillBanner(null)}
+                                className="p-1.5 text-emerald-700 hover:text-emerald-950"
+                                title="Close"
+                            >
+                                <X size={15} />
+                            </button>
+                        </div>
+                    </div>
+                )}
+
                 {/* Page-level saved receipt banner (stays visible even if bill leaves Pending tab) */}
                 {lastReceiptBanner && (
                     <div className="bg-emerald-50 border border-emerald-300 rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-3">
                         <div className="text-sm font-bold text-emerald-900">
                             Saved {formatInr(lastReceiptBanner.payment.amount)} for {lastReceiptBanner.bill.patient_name} by{' '}
                             {formatModeLabel(lastReceiptBanner.payment.payment_mode)}.{' '}
-                            {lastReceiptBanner.dueAfter > 0
-                                ? `New due: ${formatInr(lastReceiptBanner.dueAfter)}.`
+                            {Number(lastReceiptBanner.bill.balance || 0) > 0
+                                ? `New due: ${formatInr(lastReceiptBanner.bill.balance)}.`
                                 : 'Bill is now fully paid.'}
                         </div>
-                        <div className="flex items-center gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
                             <button
                                 type="button"
-                                onClick={() => handleTriggerPrint(lastReceiptBanner)}
-                                className="inline-flex items-center gap-1.5 h-9 px-4 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold"
+                                onClick={() =>
+                                    handlePrintReceipt(
+                                        lastReceiptBanner.bill,
+                                        lastReceiptBanner.payment,
+                                        lastReceiptBanner.payments,
+                                    )
+                                }
+                                className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-900 text-xs font-bold"
                             >
                                 <Printer size={14} /> Print receipt
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() =>
+                                    handlePrintInvoice(lastReceiptBanner.bill, lastReceiptBanner.payments)
+                                }
+                                className="inline-flex items-center gap-1.5 h-9 px-4 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold"
+                            >
+                                <Printer size={14} /> Print invoice
                             </button>
                             <button
                                 type="button"
@@ -2153,14 +2440,18 @@ export const V2BillingPage: React.FC = () => {
                                                                 loadingPayments={loadingPaymentsId === row.id}
                                                                 isAdmin={isAdmin}
                                                                 catalogItems={catalogItems}
-                                                                clinicName={clinicName}
                                                                 onClose={() => setExpandedRowId(null)}
                                                                 onBillUpdated={handleBillUpdated}
                                                                 onPaymentSaved={(payment, updatedBill) =>
                                                                     handlePaymentSaved(row, payment, updatedBill)
                                                                 }
                                                                 onBillDeleted={handleBillDeleted}
-                                                                onPrintReceipt={handleTriggerPrint}
+                                                                onPrintReceipt={(payment) =>
+                                                                    handlePrintReceipt(row, payment, paymentsByBillId[row.id])
+                                                                }
+                                                                onPrintInvoice={() =>
+                                                                    handlePrintInvoice(row, paymentsByBillId[row.id])
+                                                                }
                                                             />
                                                         </td>
                                                     </tr>
@@ -2212,51 +2503,508 @@ export const V2BillingPage: React.FC = () => {
                 </div>
             </div>
 
-            {/* Printable paper receipt (visible only when printing) */}
-            {printData && (
-                <div className="hidden print:block p-8 text-slate-900 bg-white max-w-xl mx-auto text-sm">
-                    <div className="text-center border-b-2 border-slate-900 pb-3 mb-4">
-                        <h1 className="text-xl font-black uppercase">{printData.clinicName}</h1>
-                        <p className="text-xs font-semibold tracking-wider mt-1">
-                            {printData.payment.entry_type === 'refund' ? 'REFUND RECEIPT' : 'PAYMENT RECEIPT'}
-                        </p>
-                    </div>
-                    <div className="grid grid-cols-2 gap-y-1.5 text-sm mb-4">
-                        <div><strong>Receipt No.:</strong> {printData.payment.receipt_number || '—'}</div>
-                        <div className="text-right"><strong>Date:</strong> {formatDateIst(printData.payment.paid_date)}</div>
-                        <div><strong>Bill No.:</strong> {printData.bill.invoice_number || '—'}</div>
-                        <div className="text-right"><strong>Bill Date:</strong> {formatDateIst(printData.bill.bill_date)}</div>
-                        <div className="col-span-2"><strong>Patient:</strong> {printData.bill.patient_name}</div>
-                        <div className="col-span-2"><strong>Service:</strong> {printData.bill.service_name}</div>
-                    </div>
-                    <div className="border-t border-b border-slate-400 py-3 space-y-1.5 mb-4">
-                        <div className="flex justify-between">
-                            <span>Payment Mode</span>
-                            <strong>{formatModeLabel(printData.payment.payment_mode)}</strong>
-                        </div>
-                        {printData.payment.reference_no && (
-                            <div className="flex justify-between">
-                                <span>UTR / Ref No.</span>
-                                <span className="font-mono">{printData.payment.reference_no}</span>
-                            </div>
+            {/* Printable Hospital Bill / Invoice & Payment Receipt (portaled to <body> so @media print renders cleanly) */}
+            {printData &&
+                createPortal(
+                    <div id="billing-print-container" className="hidden">
+                        {printData.kind === 'invoice' ? (() => {
+                            const { bill, payments, clinic } = printData;
+                            const qty = Math.max(1, Number(bill.quantity || 1));
+                            const rate = round2(Number(bill.unit_price || 0));
+                            const discPct = Math.min(100, Math.max(0, Number(bill.discount_pct || 0)));
+                            const taxPct = Math.min(100, Math.max(0, Number(bill.tax_pct || 0)));
+                            const grossAmt = round2(qty * rate);
+                            const discAmt = round2(grossAmt * (discPct / 100));
+                            const taxableAmt = round2(grossAmt - discAmt);
+                            const taxAmt = round2(taxableAmt * (taxPct / 100));
+                            const grandTotal = round2(Number(bill.line_total ?? taxableAmt + taxAmt));
+
+                            const netPaid = round2(Number(bill.paid_amount || 0));
+                            const isVoid = String(bill.status || '').toLowerCase() === 'void';
+                            const balanceDue = isVoid ? 0 : Math.max(0, round2(grandTotal - netPaid));
+                            const refundPending = isVoid && netPaid > 0 ? netPaid : 0;
+
+                            const orderedPayments = sortPaymentsChronological(payments || []);
+                            const collectedFromRows = round2(
+                                orderedPayments
+                                    .filter((p) => p.entry_type !== 'refund')
+                                    .reduce((sum, p) => sum + Number(p.amount || 0), 0),
+                            );
+                            const refundedFromRows = round2(
+                                orderedPayments
+                                    .filter((p) => p.entry_type === 'refund')
+                                    .reduce((sum, p) => sum + Number(p.amount || 0), 0),
+                            );
+                            const hasRowTotalMismatch =
+                                (orderedPayments.length === 0 && netPaid > 0) ||
+                                (orderedPayments.length > 0 && Math.abs(collectedFromRows - refundedFromRows - netPaid) > 0.05);
+
+                            const singleFullPayment =
+                                !isVoid &&
+                                !hasRowTotalMismatch &&
+                                balanceDue === 0 &&
+                                grandTotal > 0 &&
+                                orderedPayments.length === 1 &&
+                                orderedPayments[0].entry_type !== 'refund'
+                                    ? orderedPayments[0]
+                                    : null;
+
+                            const hasAnyRef = orderedPayments.some((p) => Boolean(p.reference_no && String(p.reference_no).trim()));
+                            const hasBreakdown = discAmt > 0 || taxAmt > 0;
+
+                            const stampLabel =
+                                refundPending > 0
+                                    ? 'REFUND PENDING'
+                                    : isVoid
+                                      ? 'CANCELLED'
+                                      : String(bill.status || '').toLowerCase() === 'paid'
+                                        ? 'PAID'
+                                        : String(bill.status || '').toLowerCase() === 'partial'
+                                          ? 'PART PAID'
+                                          : 'UNPAID';
+                            const stampClass =
+                                stampLabel === 'PAID'
+                                    ? 'bp-stamp bp-stamp-paid'
+                                    : stampLabel === 'PART PAID' || stampLabel === 'REFUND PENDING'
+                                      ? 'bp-stamp bp-stamp-warn'
+                                      : stampLabel === 'CANCELLED'
+                                        ? 'bp-stamp bp-stamp-void'
+                                        : 'bp-stamp bp-stamp-due';
+
+                            const staffName = storedUser?.name || storedUser?.email || 'Staff';
+
+                            return (
+                                <div className="bp-doc">
+                                    {/* Hospital / Clinic Letterhead */}
+                                    <div className="bp-header">
+                                        <div>
+                                            <div className="bp-clinic-row">
+                                                <h1 className="bp-clinic-name">{clinic.name}</h1>
+                                                {clinic.branch_code && (
+                                                    <span className="bp-branch-badge">Branch: {clinic.branch_code}</span>
+                                                )}
+                                            </div>
+                                            {clinic.address && <p className="bp-clinic-sub">{clinic.address}</p>}
+                                            {(clinic.contact_phone || clinic.contact_email) && (
+                                                <p className="bp-clinic-sub">
+                                                    {clinic.contact_phone ? `Ph: ${clinic.contact_phone}` : ''}
+                                                    {clinic.contact_phone && clinic.contact_email ? '  |  ' : ''}
+                                                    {clinic.contact_email ? `Email: ${clinic.contact_email}` : ''}
+                                                </p>
+                                            )}
+                                        </div>
+
+                                        <div className="bp-doc-right">
+                                            <div className="bp-doc-title">{isVoid ? 'CANCELLED BILL' : 'BILL / INVOICE'}</div>
+                                            <span className={stampClass}>{stampLabel}</span>
+                                        </div>
+                                    </div>
+
+                                    {/* Patient & Bill Details Grid */}
+                                    <table className="bp-meta-box">
+                                        <tbody>
+                                            <tr>
+                                                <td>
+                                                    <table className="bp-kv">
+                                                        <tbody>
+                                                            <tr>
+                                                                <td className="bp-k">Patient Name</td>
+                                                                <td className="bp-colon">:</td>
+                                                                <td className="bp-v"><strong>{bill.patient_name || '—'}</strong></td>
+                                                            </tr>
+                                                            <tr>
+                                                                <td className="bp-k">Category</td>
+                                                                <td className="bp-colon">:</td>
+                                                                <td className="bp-v">{bill.category || 'General'}</td>
+                                                            </tr>
+                                                            <tr>
+                                                                <td className="bp-k">Bill Status</td>
+                                                                <td className="bp-colon">:</td>
+                                                                <td className="bp-v">
+                                                                    {formatStatusLabel(bill.status)}
+                                                                    {refundPending > 0 ? ' (Refund Pending)' : ''}
+                                                                </td>
+                                                            </tr>
+                                                        </tbody>
+                                                    </table>
+                                                </td>
+                                                <td>
+                                                    <table className="bp-kv">
+                                                        <tbody>
+                                                            <tr>
+                                                                <td className="bp-k">Bill No.</td>
+                                                                <td className="bp-colon">:</td>
+                                                                <td className="bp-v bp-code">{bill.invoice_number || '—'}</td>
+                                                            </tr>
+                                                            <tr>
+                                                                <td className="bp-k">Bill Date</td>
+                                                                <td className="bp-colon">:</td>
+                                                                <td className="bp-v bp-num">{formatDateIst(bill.bill_date)}</td>
+                                                            </tr>
+                                                            <tr>
+                                                                <td className="bp-k">Printed On</td>
+                                                                <td className="bp-colon">:</td>
+                                                                <td className="bp-v bp-num">{formatDateTimeIst()}</td>
+                                                            </tr>
+                                                        </tbody>
+                                                    </table>
+                                                </td>
+                                            </tr>
+                                        </tbody>
+                                    </table>
+
+                                    {/* Itemized Service / Particulars Table */}
+                                    <table className="bp-table">
+                                        <thead>
+                                            <tr>
+                                                <th className="bp-center" style={{ width: '38px' }}>S.No</th>
+                                                <th className="bp-left">Service / Particulars</th>
+                                                <th className="bp-right" style={{ width: '44px' }}>Qty</th>
+                                                <th className="bp-right" style={{ width: '82px' }}>Rate (₹)</th>
+                                                <th className="bp-right" style={{ width: '56px' }}>Disc %</th>
+                                                <th className="bp-right" style={{ width: '56px' }}>Tax %</th>
+                                                <th className="bp-right" style={{ width: '92px' }}>Amount (₹)</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            <tr>
+                                                <td className="bp-center bp-num">1</td>
+                                                <td className="bp-left">
+                                                    <div className="bp-service-title">{bill.service_name || '—'}</div>
+                                                    {bill.category && <div className="bp-service-cat">{bill.category}</div>}
+                                                </td>
+                                                <td className="bp-right bp-num">{qty}</td>
+                                                <td className="bp-right bp-num">{formatInr(rate)}</td>
+                                                <td className="bp-right bp-num">{discPct > 0 ? `${discPct}%` : '—'}</td>
+                                                <td className="bp-right bp-num">{taxPct > 0 ? `${taxPct}%` : '—'}</td>
+                                                <td className="bp-right bp-num"><strong>{formatInr(hasBreakdown ? grossAmt : grandTotal)}</strong></td>
+                                            </tr>
+                                            {hasBreakdown && (
+                                                <>
+                                                    <tr className="bp-sub-row">
+                                                        <td colSpan={6} className="bp-right">Gross Amount</td>
+                                                        <td className="bp-right bp-num">{formatInr(grossAmt)}</td>
+                                                    </tr>
+                                                    {discAmt > 0 && (
+                                                        <tr className="bp-sub-row">
+                                                            <td colSpan={6} className="bp-right">Discount ({discPct}%)</td>
+                                                            <td className="bp-right bp-num">− {formatInr(discAmt)}</td>
+                                                        </tr>
+                                                    )}
+                                                    <tr className="bp-sub-row">
+                                                        <td colSpan={6} className="bp-right">Taxable Amount</td>
+                                                        <td className="bp-right bp-num">{formatInr(taxableAmt)}</td>
+                                                    </tr>
+                                                    {taxAmt > 0 && (
+                                                        <tr className="bp-sub-row">
+                                                            <td colSpan={6} className="bp-right">Tax / GST ({taxPct}%)</td>
+                                                            <td className="bp-right bp-num">+ {formatInr(taxAmt)}</td>
+                                                        </tr>
+                                                    )}
+                                                </>
+                                            )}
+                                            <tr className="bp-total-row">
+                                                <td colSpan={6} className="bp-right" style={{ textTransform: 'uppercase' }}>
+                                                    Grand Total
+                                                </td>
+                                                <td className="bp-right bp-num">{formatInr(grandTotal)}</td>
+                                            </tr>
+                                        </tbody>
+                                    </table>
+
+                                    {/* Amount in Words */}
+                                    <div className="bp-words">
+                                        <strong>Bill Amount in Words:</strong> {numberToIndianWords(grandTotal)}
+                                    </div>
+
+                                    {/* Single full payment strip OR full Installment / Term Payment table */}
+                                    {singleFullPayment ? (
+                                        <div className="bp-single-pay">
+                                            <div className="bp-single-pay-items">
+                                                <span>
+                                                    <strong>Payment:</strong> Paid in Full ({formatInr(singleFullPayment.amount)})
+                                                </span>
+                                                <span>
+                                                    <strong>Mode:</strong> {formatModeLabel(singleFullPayment.payment_mode)}
+                                                </span>
+                                                {singleFullPayment.reference_no && (
+                                                    <span>
+                                                        <strong>UTR / Ref:</strong>{' '}
+                                                        <span className="bp-code">{singleFullPayment.reference_no}</span>
+                                                    </span>
+                                                )}
+                                            </div>
+                                            {singleFullPayment.paid_date && singleFullPayment.paid_date !== bill.bill_date && (
+                                                <span className="bp-num">
+                                                    <strong>Paid On:</strong> {formatDateIst(singleFullPayment.paid_date)}
+                                                </span>
+                                            )}
+                                        </div>
+                                    ) : (
+                                        <div style={{ marginBottom: '12px' }}>
+                                            <div className="bp-section-title">Payment Details (Installments / Receipts)</div>
+                                            <table className="bp-table" style={{ marginBottom: 0 }}>
+                                                <thead>
+                                                    <tr>
+                                                        <th className="bp-center" style={{ width: '36px' }}>S.No</th>
+                                                        <th className="bp-left" style={{ width: '74px' }}>Date</th>
+                                                        <th className="bp-left">Receipt No.</th>
+                                                        <th className="bp-left" style={{ width: '60px' }}>Type</th>
+                                                        <th className="bp-left" style={{ width: '62px' }}>Mode</th>
+                                                        {hasAnyRef && <th className="bp-left">UTR / Ref No.</th>}
+                                                        <th className="bp-left">Received By</th>
+                                                        <th className="bp-right" style={{ width: '82px' }}>Amount (₹)</th>
+                                                    </tr>
+                                                </thead>
+                                                <tbody>
+                                                    {orderedPayments.length === 0 ? (
+                                                        <tr>
+                                                            <td
+                                                                colSpan={hasAnyRef ? 8 : 7}
+                                                                className="bp-center"
+                                                                style={{ color: '#64748b', padding: '10px' }}
+                                                            >
+                                                                {netPaid > 0
+                                                                    ? 'Individual receipt rows could not be loaded for this bill.'
+                                                                    : 'No payments recorded yet.'}
+                                                            </td>
+                                                        </tr>
+                                                    ) : (
+                                                        orderedPayments.map((p, idx) => {
+                                                            const isRefund = p.entry_type === 'refund';
+                                                            return (
+                                                                <tr key={p.id}>
+                                                                    <td className="bp-center bp-num">{idx + 1}</td>
+                                                                    <td className="bp-left bp-num">{formatDateIst(p.paid_date)}</td>
+                                                                    <td className="bp-left bp-code">{p.receipt_number || '—'}</td>
+                                                                    <td
+                                                                        className={`bp-left ${isRefund ? 'bp-text-rose' : ''}`}
+                                                                        style={{ fontWeight: 600, whiteSpace: 'nowrap' }}
+                                                                    >
+                                                                        {isRefund ? 'Refund' : 'Payment'}
+                                                                    </td>
+                                                                    <td className="bp-left" style={{ whiteSpace: 'nowrap' }}>
+                                                                        {formatModeLabel(p.payment_mode)}
+                                                                    </td>
+                                                                    {hasAnyRef && (
+                                                                        <td className="bp-left bp-num">{p.reference_no || '—'}</td>
+                                                                    )}
+                                                                    <td className="bp-left">{p.collected_by_name || '—'}</td>
+                                                                    <td
+                                                                        className={`bp-right bp-num ${isRefund ? 'bp-text-rose' : ''}`}
+                                                                        style={{ fontWeight: 700 }}
+                                                                    >
+                                                                        {isRefund ? `− ${formatInr(p.amount)}` : formatInr(p.amount)}
+                                                                    </td>
+                                                                </tr>
+                                                            );
+                                                        })
+                                                    )}
+                                                </tbody>
+                                            </table>
+                                            {hasRowTotalMismatch && (
+                                                <p className="bp-warn-note">
+                                                    Note: Bill shows net paid total of {formatInr(netPaid)}.
+                                                </p>
+                                            )}
+                                        </div>
+                                    )}
+
+                                    {/* Notes + Net Payment Summary Box */}
+                                    <div className="bp-bottom-row">
+                                        <div className="bp-notes-col">
+                                            {bill.notes && (
+                                                <div className="bp-notes-box">
+                                                    <div className="bp-notes-label">Remarks / Notes</div>
+                                                    <div>{bill.notes}</div>
+                                                </div>
+                                            )}
+                                            {!singleFullPayment && orderedPayments.length > 1 && (
+                                                <p className="bp-muted-note">
+                                                    Payments are listed in chronological order (Term 1 onwards).
+                                                </p>
+                                            )}
+                                        </div>
+
+                                        <div className="bp-summary-box">
+                                            <div className="bp-sum-line">
+                                                <span>Bill Total</span>
+                                                <span className="bp-num" style={{ fontWeight: 600 }}>{formatInr(grandTotal)}</span>
+                                            </div>
+                                            {!hasRowTotalMismatch && refundedFromRows > 0 && (
+                                                <>
+                                                    <div className="bp-sum-line">
+                                                        <span>Total Collected</span>
+                                                        <span className="bp-num" style={{ fontWeight: 600 }}>{formatInr(collectedFromRows)}</span>
+                                                    </div>
+                                                    <div className="bp-sum-line bp-text-rose">
+                                                        <span>Total Refunded</span>
+                                                        <span className="bp-num" style={{ fontWeight: 600 }}>− {formatInr(refundedFromRows)}</span>
+                                                    </div>
+                                                </>
+                                            )}
+                                            <div className="bp-sum-line bp-sum-line-paid">
+                                                <span>{singleFullPayment ? 'Amount Paid' : 'Net Paid'}</span>
+                                                <span className="bp-num bp-text-emerald">{formatInr(netPaid)}</span>
+                                            </div>
+                                            {refundPending > 0 ? (
+                                                <div className="bp-sum-line bp-sum-final-warn">
+                                                    <span>Refund Pending</span>
+                                                    <span className="bp-num">{formatInr(refundPending)}</span>
+                                                </div>
+                                            ) : (
+                                                <div className={`bp-sum-line ${balanceDue > 0 ? 'bp-sum-final-due' : 'bp-sum-final-ok'}`}>
+                                                    <span>Balance Due</span>
+                                                    <span className="bp-num">{formatInr(balanceDue)}</span>
+                                                </div>
+                                            )}
+                                        </div>
+                                    </div>
+
+                                    {/* Signatures */}
+                                    <div className="bp-signatures">
+                                        <div className="bp-sig-item">Prepared by: {staffName}</div>
+                                        <div className="bp-sig-item">Patient / Attendant Signature</div>
+                                        <div className="bp-sig-item bp-sig-item-bold">Authorised Signatory</div>
+                                    </div>
+                                    <p className="bp-footer-note">This is a computer-generated bill / invoice.</p>
+                                </div>
+                            );
+                        })() : (
+                            (() => {
+                                const { bill, payment, netPaid, dueAfter, balanceIsHistorical, clinic } = printData;
+                                const isRefund = payment.entry_type === 'refund';
+                                return (
+                                    <div className="bp-doc bp-doc-receipt">
+                                        <div className="bp-header-center">
+                                            <h1 className="bp-clinic-name">
+                                                {clinic.name}
+                                                {clinic.branch_code ? ` (${clinic.branch_code})` : ''}
+                                            </h1>
+                                            {clinic.address && <p className="bp-clinic-sub">{clinic.address}</p>}
+                                            {(clinic.contact_phone || clinic.contact_email) && (
+                                                <p className="bp-clinic-sub">
+                                                    {clinic.contact_phone ? `Ph: ${clinic.contact_phone}` : ''}
+                                                    {clinic.contact_phone && clinic.contact_email ? '  |  ' : ''}
+                                                    {clinic.contact_email ? `Email: ${clinic.contact_email}` : ''}
+                                                </p>
+                                            )}
+                                            <div className="bp-stamp bp-stamp-void" style={{ marginTop: '8px', borderColor: '#0f172a', background: '#ffffff', color: '#0f172a' }}>
+                                                {isRefund ? 'REFUND RECEIPT' : 'PAYMENT RECEIPT'}
+                                            </div>
+                                        </div>
+
+                                        <table className="bp-meta-box">
+                                            <tbody>
+                                                <tr>
+                                                    <td>
+                                                        <table className="bp-kv">
+                                                            <tbody>
+                                                                <tr>
+                                                                    <td className="bp-k">Receipt No.</td>
+                                                                    <td className="bp-colon">:</td>
+                                                                    <td className="bp-v bp-code">{payment.receipt_number || '—'}</td>
+                                                                </tr>
+                                                                <tr>
+                                                                    <td className="bp-k">Bill No.</td>
+                                                                    <td className="bp-colon">:</td>
+                                                                    <td className="bp-v bp-code">{bill.invoice_number || '—'}</td>
+                                                                </tr>
+                                                            </tbody>
+                                                        </table>
+                                                    </td>
+                                                    <td>
+                                                        <table className="bp-kv">
+                                                            <tbody>
+                                                                <tr>
+                                                                    <td className="bp-k">Receipt Date</td>
+                                                                    <td className="bp-colon">:</td>
+                                                                    <td className="bp-v bp-num">{formatDateIst(payment.paid_date)}</td>
+                                                                </tr>
+                                                                <tr>
+                                                                    <td className="bp-k">Bill Date</td>
+                                                                    <td className="bp-colon">:</td>
+                                                                    <td className="bp-v bp-num">{formatDateIst(bill.bill_date)}</td>
+                                                                </tr>
+                                                            </tbody>
+                                                        </table>
+                                                    </td>
+                                                </tr>
+                                            </tbody>
+                                        </table>
+
+                                        <table className="bp-kv" style={{ marginBottom: '10px' }}>
+                                            <tbody>
+                                                <tr>
+                                                    <td className="bp-k" style={{ width: '120px' }}>Patient Name</td>
+                                                    <td className="bp-colon">:</td>
+                                                    <td className="bp-v"><strong>{bill.patient_name || '—'}</strong></td>
+                                                </tr>
+                                                <tr>
+                                                    <td className="bp-k" style={{ width: '120px' }}>Service / Item</td>
+                                                    <td className="bp-colon">:</td>
+                                                    <td className="bp-v">{bill.service_name || '—'}</td>
+                                                </tr>
+                                            </tbody>
+                                        </table>
+
+                                        <div className="bp-receipt-amount-box">
+                                            <div className="bp-receipt-line">
+                                                <span>Payment Mode</span>
+                                                <strong>{formatModeLabel(payment.payment_mode)}</strong>
+                                            </div>
+                                            {payment.reference_no && (
+                                                <div className="bp-receipt-line">
+                                                    <span>UTR / Ref No.</span>
+                                                    <span className="bp-code">{payment.reference_no}</span>
+                                                </div>
+                                            )}
+                                            <div className="bp-receipt-total">
+                                                <span>{isRefund ? 'Amount Refunded' : 'Amount Received'}</span>
+                                                <span className="bp-num">{formatInr(payment.amount)}</span>
+                                            </div>
+                                        </div>
+
+                                        <div className="bp-words">
+                                            <strong>Amount in Words:</strong> {numberToIndianWords(payment.amount)}
+                                        </div>
+
+                                        <div className="bp-receipt-summary">
+                                            <div className="bp-receipt-line">
+                                                <span>Bill Total</span>
+                                                <span className="bp-num">{formatInr(bill.line_total)}</span>
+                                            </div>
+                                            <div className="bp-receipt-line">
+                                                <span>{balanceIsHistorical ? 'Total Paid (upto this receipt)' : 'Current Total Paid (Net)'}</span>
+                                                <span className="bp-num">{formatInr(netPaid)}</span>
+                                            </div>
+                                            <div className="bp-receipt-line bp-receipt-summary-due">
+                                                <span>{balanceIsHistorical ? 'Balance After this Receipt' : 'Current Balance Due'}</span>
+                                                <span className="bp-num">{formatInr(dueAfter)}</span>
+                                            </div>
+                                            {payment.notes && (
+                                                <div style={{ marginTop: '6px', color: '#334155', fontSize: '10.5px' }}>
+                                                    <strong>Note:</strong> {payment.notes}
+                                                </div>
+                                            )}
+                                        </div>
+
+                                        <div className="bp-signatures" style={{ marginTop: '34px' }}>
+                                            <div className="bp-sig-item">
+                                                {isRefund ? 'Issued by' : 'Received by'}: {payment.collected_by_name || storedUser?.name || 'Staff'}
+                                            </div>
+                                            <div className="bp-sig-item bp-sig-item-bold">Authorised Signatory</div>
+                                        </div>
+                                        <p className="bp-footer-note">
+                                            Printed on {formatDateTimeIst()} · Computer-generated receipt.
+                                        </p>
+                                    </div>
+                                );
+                            })()
                         )}
-                        <div className="flex justify-between text-base pt-1 border-t border-dashed border-slate-300">
-                            <strong>{printData.payment.entry_type === 'refund' ? 'Amount Refunded' : 'Amount Received'}</strong>
-                            <strong>{formatInr(printData.payment.amount)}</strong>
-                        </div>
-                    </div>
-                    <div className="space-y-1 text-xs mb-8">
-                        <div className="flex justify-between"><span>Bill Total</span><span>{formatInr(printData.bill.line_total)}</span></div>
-                        <div className="flex justify-between"><span>Total Paid (Net)</span><span>{formatInr(printData.netPaid)}</span></div>
-                        <div className="flex justify-between font-bold"><span>Balance Due</span><span>{formatInr(printData.dueAfter)}</span></div>
-                        {printData.payment.notes && <div className="pt-2"><strong>Note:</strong> {printData.payment.notes}</div>}
-                    </div>
-                    <div className="flex justify-between pt-8 text-xs border-t border-slate-300">
-                        <span>Received by: {printData.payment.collected_by_name || storedUser?.name || 'Staff'}</span>
-                        <span>Authorised Signature</span>
-                    </div>
-                </div>
-            )}
+                    </div>,
+                    document.body,
+                )}
         </>
     );
 };
